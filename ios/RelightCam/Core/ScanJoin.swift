@@ -680,7 +680,7 @@ enum ScanJoin {
             let part = 0.6 / Double(n), from = 0.25 + part * Double(i)
             try autoreleasepool {
                 let fit = try RTIBuilder.fit(frames: s.frames, lights: turned(s.lights, poses[i].angle), basis: basis, width: w, height: h,
-                                             colour: s.colour, light: s.light) { p, _ in progress(from + part * p, "Fitting scan \(i + 1) of \(n)") }
+                                             colour: s.colour, light: s.light, turn: poses[i].angle) { p, _ in progress(from + part * p, "Fitting scan \(i + 1) of \(n)") }
                 let url = tmp.appendingPathComponent("\(i)")
                 guard FileManager.default.createFile(atPath: url.path, contents: nil), let out = FileHandle(forWritingAtPath: url.path), let nrm = fit.normals else { throw JoinError.space }
                 defer { try? out.close() }

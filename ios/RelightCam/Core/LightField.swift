@@ -10,7 +10,9 @@ import CoreGraphics
 /// - `white`: a scan of a plain white sheet, which shows directly how each LED lights the picture;
 /// - `estimate`: from the photos of the cloth itself. What the cloth looks like is the same in every photo, so
 ///   the differences between photos come from the light. A model of the dome (LEDs on a sphere, aimed at its
-///   middle, light that falls off with the square of the distance) with four unknowns is fitted to them.
+///   middle, light that falls off with the square of the distance) with four unknowns is fitted to them. Folds
+///   and shadows can spoil that fit. The shape of the 60-LED dome is known from its CAD model, so there only the
+///   scale of the photo is looked for.
 struct LightField {
     enum Source: Equatable {
         case white
@@ -93,7 +95,7 @@ struct LightField {
         guard mid > 0.004 else { throw WhiteError.tooDark }
         let e = raw.map { smooth($0, c, r) }
         var f = make(e, lights: lights, cols: c, rows: r, source: .white)
-        f.dome = fit(e, lights: lights, cols: c, rows: r)
+        f.dome = findDome(e, lights: lights, cols: c, rows: r)
         return f
     }
 
@@ -186,7 +188,7 @@ struct LightField {
     static func estimate(_ photos: [URL], lights: [[Double]]) -> LightField? {
         guard let first = photos.first, photos.count == lights.count, photos.count >= 8,
               let (c, r) = grid(for: first, cells: 24), let e = all(photos, cols: c, rows: r),
-              let dome = fit(e, lights: lights, cols: c, rows: r) else { return nil }
+              let dome = findDome(e, lights: lights, cols: c, rows: r) else { return nil }
         let (C, R) = grid(for: first, cells: cells) ?? (c, r)
         if dome.scale == 0 {   // nothing to correct
             return LightField(cols: 1, rows: 1, gain: lights.map { _ in [1] }, source: .even, unevenness: 0)
@@ -315,6 +317,70 @@ struct LightField {
         // it must explain most of the differences, with a dome that is possible
         let stuck = zip(dome.v, zip(Dome.low, Dome.high)).contains { $0 <= $1.0 + 1e-4 || $0 >= $1.1 - 1e-4 }
         return after < 0.6 * before && !stuck ? dome : nil
+    }
+
+    // MARK: the dome of 60 LEDs as it was built
+
+    /// The centre of the sphere through its LEDs is 8.0 mm above the cloth, the radius is 137.7 mm (from the CAD
+    /// model; the LEDs are within 4 mm of this, 1.6 mm in the middle).
+    private static let builtHeight: Double = 8.0 / 137.7
+
+    private static func median(_ v: [Double]) -> Double { v.isEmpty ? 0 : v.sorted()[v.count / 2] }
+
+    /// How much of the differences between photos this dome leaves unexplained, or what there is without a dome.
+    /// Medians, so that folds and shadows count little.
+    private static func misfit(_ dome: Dome?, _ e: [[Float]], lights: [[Double]], at: [(Double, Double)]) -> Double {
+        var o: [[Double]] = []
+        for (cells, l) in zip(e, lights) {
+            var row: [Double] = []
+            row.reserveCapacity(at.count)
+            for (i, b) in cells.enumerated() {
+                let seen = log(Double(max(b, 1e-4)))
+                let model = dome.map { log($0.light(l, at[i].0, at[i].1)) } ?? 0
+                row.append(seen - model)
+            }
+            o.append(row)
+        }
+        for _ in 0..<2 {
+            for i in at.indices {   // the cloth: the same in every photo
+                let m = median(o.map { $0[i] })
+                for k in o.indices { o[k][i] -= m }
+            }
+            for k in o.indices {   // the strength of the LED: the same all over a photo
+                let m = median(o[k])
+                for i in at.indices { o[k][i] -= m }
+            }
+        }
+        return median(o.flatMap { $0.map { abs($0) } })
+    }
+
+    /// The scale of the photo under the dome of 60 LEDs; nil for other lights, or when the photos don't look like it.
+    private static func fitBuilt(_ e: [[Float]], lights: [[Double]], at: [(Double, Double)]) -> (dome: Dome, left: Double)? {
+        guard lights.count >= 20, DomePlan.fit(lights) != nil else { return nil }
+        var known: [Int: Double] = [:]   // scale in hundredths
+        func left(_ s: Int) -> Double {
+            if let v = known[s] { return v }
+            let v = misfit(Dome([Double(s) / 100, builtHeight, 0, 0]), e, lights: lights, at: at)
+            known[s] = v
+            return v
+        }
+        var best = 20
+        for s in stride(from: 20, to: 96, by: 8) where left(s) < left(best) { best = s }
+        for d in [4, 2, 1] {
+            for s in [best - d, best + d] where left(s) < left(best) { best = s }
+        }
+        guard left(best) < 0.8 * misfit(nil, e, lights: lights, at: at) else { return nil }
+        return (Dome([Double(best) / 100, builtHeight, 0, 0]), left(best))
+    }
+
+    /// The dome that explains these photos: the one of 60 LEDs, unless another shape fits much better.
+    private static func findDome(_ e: [[Float]], lights: [[Double]], cols: Int, rows: Int) -> Dome? {
+        let free = fit(e, lights: lights, cols: cols, rows: rows)
+        if let free, free.scale == 0 { return free }   // the light is even already
+        let at = positions(cols, rows)
+        guard let built = fitBuilt(e, lights: lights, at: at) else { return free }
+        if let free, misfit(free, e, lights: lights, at: at) < 0.7 * built.left { return free }
+        return built.dome
     }
 }
 

@@ -323,6 +323,7 @@ struct HelpView: View {
                     }
                     part("Even light") {
                         Text("LEDs in a small dome light one side of the cloth more than the other. The app evens this out in every RTI, worked out from the photos. It does so more precisely when you scan a plain, matt white sheet once with the same zoom: Scan a white sheet, on the page of a scan.")
+                        Text("The normal map also takes into account where each LED of the dome is. Rebuild an RTI from before January 2027 to get these normals.")
                     }
                     part("Calibration pallet (optional)") {
                         Text("The pallet gives the RTI its real size and corrected colours. Push it into the dome and scan it once. In the project, tap Mark the pallet, put L and R on the two checkered corners (50 mm apart) and tap Read pallet.")

@@ -113,7 +113,12 @@ LEDs in a small dome light one side of the cloth more than the other. Every RTI 
   paper. Scans with the same zoom use it by themselves.
 - **From the photos.** Without a sheet, a model of the dome (LEDs on a sphere, aimed at its middle, light that falls
   off with the square of the distance) is fitted to the differences between the photos. When the model doesn't
-  explain them, the light is left as it is and the page of the scan says so.
+  explain them, the light is left as it is and the page of the scan says so. The shape of the 60-LED dome is known from
+  its CAD model, so there only the scale of the photo is looked for.
+
+When the light is known this way, the normal map uses it too (`Core/NearNormals.swift`): every pixel gets its own direction
+to each LED, and the photos are read as linear light. On a scan of a flat worktop the median error of the normals fell
+from 16° to 6°. Without it, light is taken to come from far away. Rebuild older RTIs to get the better normals.
 
 ## Cloth larger than the dome
 
@@ -132,7 +137,7 @@ expected place is taken, so slide the cloth to within a third of a repeat. All p
 | Highlight → light direction (threshold sweep, shrinking-window centroid, 2× reflection angle) | `Sphere::findHighlight`, `Sphere::computeDirections` (orthographic) | `Core/LightDetection.swift` |
 | Scale and colour correction from the calibration pallet (optional) | | `Core/PalletCalibration.swift`, `Core/PalletReading.swift`, `Views/PalletView.swift` |
 | PTM (6) / HSH (9) per-channel least squares, streamed photo by photo | `RtiBuilder` with `-b ptm` / `-b hsh`, colorspace rgb | `Core/RTIBuilder.swift`, `Core/RTIBasis.swift` |
-| Photometric-stereo normal map | relight-normals (simplified, Lambertian LSQ) | `Core/RTIBuilder.swift` |
+| Photometric-stereo normal map | relight-normals (simplified, Lambertian LSQ) | `Core/RTIBuilder.swift`, `Core/NearNormals.swift` |
 | Output `info.json` (+ `pixelSizeInMM`) and `plane_N.jpg` | relight web format | `Core/RTIBuilder.swift` |
 | 2D viewer: drag or tilt; RTI / specular / shaded / normals | relight.js / OpenLIME shader | `Viewer/RTIMetalView.swift` |
 | Export: RTI zip with OpenLIME `index.html`, photos + `.lp` | | `Core/Exporter.swift` |

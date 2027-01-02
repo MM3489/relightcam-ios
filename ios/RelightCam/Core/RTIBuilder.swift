@@ -91,8 +91,9 @@ enum RTIBuilder {
     /// Streaming least-squares fit: because every pixel shares the same light directions, the
     /// solve operator P = (AᵀA)⁻¹Aᵀ is computed once and each photo is accumulated into the
     /// coefficient planes as soon as it is decoded. Memory is O(planes × pixels), not O(photos × pixels).
+    /// `turn`: how far `lights` were turned (radians) to lie the same way as those of other scans.
     static func fit(frames: [URL], lights: [[Double]], basis: RTIBasis, width W: Int, height H: Int,
-                    computeNormals: Bool = true, colour: ColorFit? = nil, light: LightField? = nil,
+                    computeNormals: Bool = true, colour: ColorFit? = nil, light: LightField? = nil, turn: Double = 0,
                     progress: (Double, String) -> Void) throws -> RTIFit {
         let k = basis.nCoeffs
         guard frames.count == lights.count else { throw RelightError.invalid("Frames and lights mismatch") }
@@ -107,10 +108,14 @@ enum RTIBuilder {
         guard let P = LinAlg.pseudoInverse(A, ridge: 1e-7) else {
             throw RelightError.invalid("Light directions are degenerate: spread the light around more.")
         }
-        let Q = computeNormals ? LinAlg.pseudoInverse(lights.map { [$0[0], $0[1], $0[2]] }, ridge: 1e-7) : nil
+        var dome: LightField.Dome?
+        if computeNormals, let d = light?.dome, d.scale > 0 { dome = d }
+        let Q = computeNormals && dome == nil ? LinAlg.pseudoInverse(lights.map { [$0[0], $0[1], $0[2]] }, ridge: 1e-7) : nil
 
         let corrector = colour != nil || light != nil ? ColorCorrector(colour) : nil
-        let fit = RTIFit(width: W, height: H, coeffs: k, normals: Q != nil)
+        let fit = RTIFit(width: W, height: H, coeffs: k, normals: Q != nil || dome != nil)
+        var near: NearNormals?
+        if let dome, let out = fit.normals { near = NearNormals(dome: dome, width: W, height: H, turn: turn, output: out) }
         let coef = fit.coef
         let ch = UnsafeMutablePointer<Float>.allocate(capacity: 4 * npx)   // r, g, b, luminance
         defer { ch.deallocate() }
@@ -157,9 +162,11 @@ enum RTIBuilder {
                         }
                     }
                 }
+                if let near { px.withUnsafeBufferPointer { near.add(light: lights[i], planes: ch, rgba: $0.baseAddress!) } }
             }
             progress(Double(i + 1) / Double(N), "Fitting photo \(i + 1) of \(N)")
         }
+        near?.solve()
         return fit
     }
 

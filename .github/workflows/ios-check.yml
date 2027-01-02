@@ -48,6 +48,12 @@ jobs:
           mkdir -p /tmp/jn && cp tools/join_test.swift /tmp/jn/main.swift
           swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/jn/main.swift -o /tmp/jn/test && /tmp/jn/test RelightCam/Capture/DomeDefault.lp.txt /tmp/jn/out
 
+      - name: Normals under the 60-LED dome
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/nn && cp tools/normals_test.swift /tmp/nn/main.swift
+          swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/nn/main.swift -o /tmp/nn/test && /tmp/nn/test RelightCam/Capture/DomeDefault.lp.txt /tmp/nn/out
+
       - name: Photos and .lp file
         if: ${{ !cancelled() }}
         run: |
