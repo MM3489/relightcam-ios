@@ -41,13 +41,15 @@ struct RTIBuildResult {
 }
 
 /// The fitted coefficients of one scan, before they are written: `coef` holds red, green and blue of coefficient 0,
-/// then of coefficient 1, and so on; `normals` holds x, y and z (y up), not yet of length 1.
+/// then of coefficient 1, and so on; `normals` holds x, y and z (y up), not yet of length 1; `albedo` holds red, green
+/// and blue (sRGB, can be more than 1) of the cloth itself, without light and shadow.
 final class RTIFit {
     let width: Int
     let height: Int
     let coeffs: Int
     let coef: UnsafeMutablePointer<Float>
     let normals: UnsafeMutablePointer<Float>?
+    let albedo: UnsafeMutablePointer<Float>?
 
     init(width: Int, height: Int, coeffs: Int, normals: Bool) {
         self.width = width
@@ -58,11 +60,14 @@ final class RTIFit {
         coef.initialize(repeating: 0, count: 3 * coeffs * n)
         self.normals = normals ? .allocate(capacity: 3 * n) : nil
         self.normals?.initialize(repeating: 0, count: 3 * n)
+        albedo = normals ? .allocate(capacity: 3 * n) : nil
+        albedo?.initialize(repeating: 0, count: 3 * n)
     }
 
     deinit {
         coef.deallocate()
         normals?.deallocate()
+        albedo?.deallocate()
     }
 }
 
@@ -84,7 +89,8 @@ enum RTIBuilder {
         try write(width: W, height: H, basis: basis, lights: lights, pixelSizeMM: mm,
                   output: output, jpegQuality: jpegQuality,
                   plane: plane,
-                  normals: fit.normals.map { n in { UnsafePointer(n) } }) { progress(0.85 + 0.15 * $0, $1) }
+                  normals: fit.normals.map { n in { UnsafePointer(n) } },
+                  albedo: fit.albedo.map { a in { UnsafePointer(a) } }) { progress(0.85 + 0.15 * $0, $1) }
         return RTIBuildResult(width: W, height: H, lightsUsed: frames.count, seconds: Date().timeIntervalSince(t0))
     }
 
@@ -113,9 +119,11 @@ enum RTIBuilder {
         let Q = computeNormals && dome == nil ? LinAlg.pseudoInverse(lights.map { [$0[0], $0[1], $0[2]] }, ridge: 1e-7) : nil
 
         let corrector = colour != nil || light != nil ? ColorCorrector(colour) : nil
-        let fit = RTIFit(width: W, height: H, coeffs: k, normals: Q != nil || dome != nil)
+        let fit = RTIFit(width: W, height: H, coeffs: k, normals: computeNormals)
         var near: NearNormals?
-        if let dome, let out = fit.normals { near = NearNormals(dome: dome, width: W, height: H, turn: turn, output: out) }
+        if let albedo = fit.albedo {
+            near = NearNormals(dome: dome, width: W, height: H, turn: turn, normals: dome == nil ? nil : fit.normals, albedo: albedo)
+        }
         let coef = fit.coef
         let ch = UnsafeMutablePointer<Float>.allocate(capacity: 4 * npx)   // r, g, b, luminance
         defer { ch.deallocate() }
@@ -170,11 +178,13 @@ enum RTIBuilder {
         return fit
     }
 
-    /// Writes relight's web format. `plane(j)` gives red, green and blue of coefficient j, `normals` x, y and z.
+    /// Writes relight's web format. `plane(j)` gives red, green and blue of coefficient j, `normals` x, y and z, and
+    /// `albedo` red, green and blue.
     /// They are asked for one at a time, so a large picture doesn't have to be in memory as a whole.
     static func write(width W: Int, height H: Int, basis: RTIBasis, lights: [[Double]], pixelSizeMM: Double?,
                       output: URL, jpegQuality: Double = 1.0, plane: (Int) throws -> UnsafePointer<Float>,
-                      normals: (() throws -> UnsafePointer<Float>)?, progress: (Double, String) -> Void) throws {
+                      normals: (() throws -> UnsafePointer<Float>)?, albedo: (() throws -> UnsafePointer<Float>)? = nil,
+                      progress: (Double, String) -> Void) throws {
         let k = basis.nCoeffs, nplanes = 3 * k, npx = W * H
         let n = vDSP_Length(npx)
         let fm = FileManager.default
@@ -235,6 +245,13 @@ enum RTIBuilder {
             }
         }
 
+        if let albedo {
+            albedoPicture(try albedo(), count: npx, into: &out)
+            if let cg = ImageUtils.makeImage(rgba: out, width: W, height: H) {
+                try ImageUtils.write(cg, to: output.appendingPathComponent("albedo.png"), type: .png)
+            }
+        }
+
         let info = RelightInfo(width: W, height: H, format: "jpg", type: basis.rawValue, colorspace: "rgb",
                                lights: lights.flatMap { $0.map { ($0 * 1000).rounded() / 1000 } },
                                nplanes: nplanes, pixelSizeInMM: pixelSizeMM,
@@ -243,6 +260,26 @@ enum RTIBuilder {
         enc.outputFormatting = [.prettyPrinted]
         try enc.encode(info).write(to: output.appendingPathComponent("info.json"))
         progress(1, "Done")
+    }
+
+    /// The albedo as RGBX8, from red, green and blue after each other. Made darker only when it would not fit.
+    static func albedoPicture(_ a: UnsafePointer<Float>, count: Int, into out: inout [UInt8]) {
+        var bright: [Float] = []
+        for i in stride(from: 0, to: count, by: max(1, count / 100_000)) {
+            bright.append(max(a[i], a[count + i], a[2 * count + i]))
+        }
+        bright.sort()
+        let top: Float = bright[Int(Double(bright.count - 1) * 0.999)]
+        // the same factor for all colours in linear light
+        let f: Float = top > 1 ? 1.055 / (top + 0.055) : 1
+        out.withUnsafeMutableBufferPointer { o in
+            for c in 0..<3 {
+                for i in 0..<count {
+                    let v: Float = (a[c * count + i] + 0.055) * f - 0.055
+                    o[4 * i + c] = UInt8(max(0, min(255, v * 255 + 0.5)))
+                }
+            }
+        }
     }
 
     /// 0.02% / 99.98% percentiles from a subsample: keeps 8-bit precision from being wasted on a few outliers.

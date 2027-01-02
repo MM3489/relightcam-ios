@@ -305,7 +305,7 @@ struct HelpView: View {
                         Label("A dark room.", systemImage: "moon.fill")
                     }
                     Step(number: 1, title: "Frame and lock", stage: .now) {
-                        Text("Frame the object and the sphere (pinch to zoom), tap to focus or set it with the slider's ◎ mode, set the brightness with the light on, then tap Lock.")
+                        Text("Frame the object and the sphere (pinch to zoom), tap to focus, and set the brightness and white balance with the light on. The button next to the slider chooses what it sets: brightness, focus or white balance. Then tap Lock, which holds all three.")
                     }
                     Step(number: 2, title: "Start the photos", stage: .now) {
                         Text("Tap the settings button left of the red button, choose Manual and a time between photos (2 s is a good start). Press the red button: after the start timer the app takes a photo at every click.")
@@ -318,12 +318,19 @@ struct HelpView: View {
                             .frame(width: 200, height: 200).frame(maxWidth: .infinity)
                         Text("The capture screen is set to the UA dome. Connect the dome's Arduino with a USB cable, frame with the framing LED on and press the red button. The start timer gives you 5 to 20 seconds to lay a cloth over the dome. Then relightCam lights each LED in turn and takes one photo per LED. The dome's light positions (a relight .lp file, the UAntwerpen 60-LED textile dome by default) give every photo its light direction, so no sphere is needed.")
                     }
+                    part("Remove or add photos") {
+                        Text("On the page of a scan, tap Edit photos. Tap a photo to see it with its light, leave it out of the RTI or delete it. Tap the + beside it to add photos at that spot; an open place shows which LED has no photo yet. Then rebuild the RTI.")
+                    }
                     part("Cloth larger than the dome") {
                         Text("Scan one piece, then tap Scan the next piece on its page. The camera shows the last piece faintly where it should go: slide the cloth until it roughly covers it. The pieces must share about a third of the picture, and the cloth must lie flat. When all pieces are scanned, tap Join.")
                     }
                     part("Even light") {
                         Text("LEDs in a small dome light one side of the cloth more than the other. The app evens this out in every RTI, worked out from the photos. It does so more precisely when you scan a plain, matt white sheet once with the same zoom: Scan a white sheet, on the page of a scan.")
                         Text("The normal map also takes into account where each LED of the dome is. Rebuild an RTI from before January 2027 to get these normals.")
+                    }
+                    part("Albedo and textures") {
+                        Text("The albedo is the colour of the cloth itself, without light and shadow. The app works it out together with the normal map; see it under Albedo in the relightable image. Under Save and share, Albedo and normal map gives both as PNG for CLO 3D, Blender or Unity. When the size is known from the pallet, a ruler or the sphere, both files carry it as DPI.")
+                        Text("The colour is only calibrated with the colour card of the pallet, and its brightness is relative. It assumes matt, opaque cloth: satin, metal thread and lace give errors.")
                     }
                     part("Calibration pallet (optional)") {
                         Text("The pallet gives the RTI its real size and corrected colours. Push it into the dome and scan it once. In the project, tap Mark the pallet, put L and R on the two checkered corners (50 mm apart) and tap Read pallet.")

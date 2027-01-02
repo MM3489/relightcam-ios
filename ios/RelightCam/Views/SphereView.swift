@@ -111,7 +111,7 @@ struct SphereView: View {
                     LightPlan(directions: project.lightDirections, grey: Set(project.meta.excluded)).frame(width: 96, height: 96)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(project.usableIndices.count) of \(hs.count) photos have a usable highlight").font(.inter(.subheadline, .semibold)).foregroundStyle(Look.ink)
-                        Text("Blue rings mark highlights. If any sit off the sphere's reflection, refine the circle and detect again, or leave photos out under Photos.").hint()
+                        Text("Blue rings mark highlights. If any sit off the sphere's reflection, refine the circle and detect again, or leave photos out under Edit photos.").hint()
                     }
                 }
             } else {

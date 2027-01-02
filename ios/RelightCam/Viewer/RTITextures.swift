@@ -57,6 +57,25 @@ enum RTITextures {
         return RTITextureSet(info: info, planes: planes, normals: normals)
     }
 
+    /// The colour of the cloth without light and shadow; only the 2D viewer shows it. Nil when the RTI has none.
+    static func albedo(dir: URL, info: RelightInfo, device: MTLDevice, queue: MTLCommandQueue) -> MTLTexture? {
+        guard let img = ImageUtils.load(dir.appendingPathComponent("albedo.png")) else { return nil }
+        let W = info.width, H = info.height
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: W, height: H, mipmapped: true)
+        d.usage = .shaderRead
+        guard let tex = device.makeTexture(descriptor: d) else { return nil }
+        ImageUtils.rgba(img, width: W, height: H).withUnsafeBytes {
+            tex.replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: W * 4)
+        }
+        if let cb = queue.makeCommandBuffer(), let blit = cb.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: tex)
+            blit.endEncoding()
+            cb.commit()
+            cb.waitUntilCompleted()
+        }
+        return tex
+    }
+
     /// Cutout mask (rti/mask.png, white = textile). Returns the texture and a CPU lookup.
     static func mask(dir: URL, device: MTLDevice) -> (texture: MTLTexture?, lookup: ((SIMD2<Float>) -> Bool)?) {
         guard let img = ImageUtils.load(dir.appendingPathComponent("mask.png")) else { return (nil, nil) }

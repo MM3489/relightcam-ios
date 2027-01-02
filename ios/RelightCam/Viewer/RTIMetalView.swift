@@ -7,7 +7,7 @@ import simd
 @Observable
 final class ViewerModel {
     enum Mode: Int, CaseIterable, Identifiable {
-        case relight, specular, shaded, normals
+        case relight, specular, shaded, normals, albedo
         var id: Int { rawValue }
         var title: String {
             switch self {
@@ -15,6 +15,7 @@ final class ViewerModel {
             case .specular: return "Specular"
             case .shaded: return "Shaded"
             case .normals: return "Normals"
+            case .albedo: return "Albedo"
             }
         }
     }
@@ -43,7 +44,8 @@ vertex VOut vmain(uint vid [[vertex_id]]) {
 fragment float4 fmain(VOut in [[stage_in]],
                       constant float *u [[buffer(0)]],
                       texture2d_array<float> planes [[texture(0)]],
-                      texture2d<float> normals [[texture(1)]]) {
+                      texture2d<float> normals [[texture(1)]],
+                      texture2d<float> albedo [[texture(2)]]) {
     constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
     float2 vs = float2(u[0], u[1]);
     float2 is = float2(u[2], u[3]);
@@ -53,6 +55,7 @@ fragment float4 fmain(VOut in [[stage_in]],
     if (uv.x < 0 || uv.y < 0 || uv.x > 1 || uv.y > 1) return float4(0.11, 0.11, 0.11, 1);
 
     int mode = int(u[7]);
+    if (mode == 4) return float4(albedo.sample(s, uv).rgb, 1);
     float3 L = float3(u[8], u[9], u[10]);
     int k = int(u[11]);
     float3 nrgb = normals.sample(s, uv).rgb;
@@ -84,6 +87,7 @@ final class RTIMetalRenderer: NSObject, MTKViewDelegate {
     private let pipeline: MTLRenderPipelineState
     private let planes: MTLTexture
     private let normals: MTLTexture
+    private let albedo: MTLTexture?
     let info: RelightInfo
     var light = SIMD3<Float>(0, 0, 1)
     var mode = 0
@@ -109,6 +113,7 @@ final class RTIMetalRenderer: NSObject, MTKViewDelegate {
         let set = try RTITextures.load(dir: dir, device: device, queue: q)
         planes = set.planes
         normals = set.normals
+        albedo = RTITextures.albedo(dir: dir, info: set.info, device: device, queue: q)
         super.init()
     }
 
@@ -142,6 +147,7 @@ final class RTIMetalRenderer: NSObject, MTKViewDelegate {
         enc.setFragmentBytes(&u, length: u.count * MemoryLayout<Float>.size, index: 0)
         enc.setFragmentTexture(planes, index: 0)
         enc.setFragmentTexture(normals, index: 1)
+        enc.setFragmentTexture(albedo ?? normals, index: 2)
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         enc.endEncoding()
         cb.present(drawable)
@@ -212,19 +218,14 @@ struct RTIMetalView: UIViewRepresentable {
             let sinA = simd_length(axis)
             var L = SIMD3<Double>(0, 0, 1)
             if sinA > 1e-6 {
-                let angle = min(atan2(sinA, simd_dot(u0, up)) * 2, 85 * Double.pi / 180)
+                let angle = min(atan2(sinA, simd_dot(u0, up)) * 2, LightAim.lowest)
                 L = simd_quatd(angle: angle, axis: axis / sinA).act(L)
             }
             apply(SIMD3<Float>(Float(L.x), Float(L.y), Float(max(0, L.z))))
         }
 
         func setLight(at p: CGPoint, in v: UIView) {
-            let R = min(v.bounds.width, v.bounds.height) * 0.45
-            var x = Float((p.x - v.bounds.midX) / R)
-            var y = Float(-(p.y - v.bounds.midY) / R)
-            let r = (x * x + y * y).squareRoot()
-            if r > 0.995 { x *= 0.995 / r; y *= 0.995 / r }
-            apply(SIMD3<Float>(x, y, max(0, 1 - x * x - y * y).squareRoot()))
+            apply(LightAim.direction(at: CGPoint(x: p.x - v.bounds.minX, y: p.y - v.bounds.minY), in: v.bounds.size))
         }
 
         @objc func light(_ g: UIPanGestureRecognizer) {

@@ -54,7 +54,7 @@ enum RTIImport {
         }
 
         try fm.createDirectory(at: dest, withIntermediateDirectories: true)
-        for f in ["info.json"] + planes + ["normals.png", "mask.png"] {
+        for f in ["info.json"] + planes + ["normals.png", "albedo.png", "mask.png"] {
             let src = dir.appendingPathComponent(f)
             guard fm.fileExists(atPath: src.path) else { continue }
             let dst = dest.appendingPathComponent(f)

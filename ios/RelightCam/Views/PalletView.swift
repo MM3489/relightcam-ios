@@ -361,6 +361,7 @@ struct PalletSection: View {
                 Text(String(format: "%.4f mm per pixel. ", c.mmPerPixel) + status(c)).hint()
             } else {
                 Text("Optional. Gives the RTI its real size and corrected colours. Scan once with the pallet in view, take it out, and use that calibration for the next scans with the same zoom and height.").hint()
+                Text("No pallet? Lay a ruler next to the cloth and put the two marks 50 mm apart on it: that gives the size.").hint()
             }
             if project.palletNeedsRebuild { Warning("Rebuild the RTI to apply this.") }
             Button { open = true } label: {

@@ -137,8 +137,7 @@ struct ProjectView: View {
                 Text("A relight web-format RTI without its photos: it can be viewed, draped and shared, but not rebuilt.").hint()
             } else {
                 HStack(spacing: 10) {
-                    Button { showPhotos = true } label: { Label("Photos", systemImage: "photo.stack") }
-                        .buttonStyle(.box).disabled(project.meta.frames.isEmpty)
+                    Button { showPhotos = true } label: { Label("Edit photos", systemImage: "photo.stack") }.buttonStyle(.box)
                     Button { showCapture = true } label: { Label("Take photos", systemImage: "camera") }.buttonStyle(.box)
                 }
             }
@@ -195,11 +194,13 @@ struct ProjectView: View {
     }
 
     private var buildStep: some View {
-        let ready = project.usableIndices.count >= basis.nCoeffs + 2, done = project.hasRTI && !project.palletNeedsRebuild && !lightNeedsRebuild
+        let ready = project.usableIndices.count >= basis.nCoeffs + 2, done = project.hasRTI && !project.palletNeedsRebuild && !lightNeedsRebuild && !project.meta.photosChanged
         return Step(number: 3, title: project.hasRTI ? "RTI" : "Build the RTI", stage: done ? .done : ready ? .now : .later) {
             if let r = project.meta.rti, project.hasRTI {
                 Text(verbatim: "\(r.basis.rawValue.uppercased()), \(r.width) × \(r.height), from \(r.lightsUsed) photos, built in \(String(format: "%.1f", r.seconds)) s.").hint()
-                if lightNeedsRebuild {
+                if project.meta.photosChanged {
+                    Warning("The photos changed after this RTI was made. Rebuild it.")
+                } else if lightNeedsRebuild {
                     Warning(r.light == nil ? "This RTI was built without light correction. Rebuild it to even out the light." : "You scanned a white sheet after this. Rebuild the RTI to use it.")
                 } else if let l = r.light { Text(l).hint() }
             }
@@ -219,7 +220,7 @@ struct ProjectView: View {
                     .buttonStyle(BoxButton(main: !done))
                     .disabled(!ready)
             }
-            if project.meta.leds != nil && store.whiteSheet(for: project) == nil {
+            if project.meta.leds != nil && project.meta.ledsGuessed != true && store.whiteSheet(for: project) == nil {
                 Text("The app evens out the light by itself. For the best result, scan a plain white sheet once with the same zoom.").hint()
                 Button { newScan("White sheet") { $0.white = true } } label: { Label("Scan a white sheet", systemImage: "doc") }.buttonStyle(.box)
             }
@@ -237,11 +238,17 @@ struct ProjectView: View {
         }
     }
 
+    private var sizeKnown: Bool { project.framePixelSizeMM != nil || project.meta.pixelSizeMM != nil }
+
     private var shareStep: some View {
         Step(title: "Save and share", stage: .now) {
             VStack(spacing: 0) {
                 Button { export { try Exporter.exportRTI(project) } } label: {
                     Label("RTI (relight format and web viewer)", systemImage: "square.and.arrow.up")
+                }
+                .disabled(!project.hasRTI || exporting)
+                Button { export { try Exporter.exportTextures(project) } } label: {
+                    Label("Albedo and normal map for CLO 3D or Blender", systemImage: "square.on.square.dashed")
                 }
                 .disabled(!project.hasRTI || exporting)
                 if !project.isRTIOnly {
@@ -253,6 +260,9 @@ struct ProjectView: View {
             }
             .buttonStyle(.row)
             if exporting { ProgressView() }
+            if project.hasRTI && !sizeKnown {
+                Text("The size of this scan isn't known, so the textures have no DPI. Mark the pallet, or a ruler that lies next to the cloth, and rebuild.").hint()
+            }
             Text("Projects are also in the Files app under On My iPhone › relightCam › Projects.").hint()
         }
     }
@@ -326,10 +336,18 @@ struct ProjectView: View {
         do {
             let r = try project.applyLightFile(lights, text: text)
             let n = project.meta.frames.count
-            let how = r.method == .names ? "matched by file name" : "line 1 is photo 1, and so on"
+            let how: String
+            switch r.method {
+            case .names: how = "matched by file name"
+            case .leds: how = "matched by LED number"
+            case .order: how = "line 1 is photo 1, and so on"
+            }
             lightsNote = r.matched == n
                 ? "All \(n) photos got a light direction (\(how))."
                 : "\(r.matched) of \(n) photos got a light direction (\(how)). The others are left out of the RTI."
+            if r.method == .order, let none = LightFileMatch.lastLEDs(photos: n, lights: lights.count) {
+                lightsNote? += " No photo for \(none): this only fits when the last photos are missing."
+            }
         } catch {
             errorText = error.localizedDescription
         }
@@ -350,7 +368,7 @@ struct ProjectView: View {
     private func build() async {
         let idx = project.usableIndices
         guard let hs = project.meta.highlights else { return }
-        let frames = idx.map { project.frameURLs[$0] }
+        let frames = idx.map { project.frameURLs[$0] }, names = idx.map { project.meta.frames[$0] }
         let lights = idx.map { hs[$0].dir }
         let b = basis, side = maxSide, out = project.rtiDir
         // keep the cloth viewer's cutout across rebuilds (the builder recreates rti/)
@@ -371,7 +389,7 @@ struct ProjectView: View {
                 return (r, light.note)
             }.value
             project.meta.rti = RTIMeta(basis: b, width: r.width, height: r.height, lightsUsed: r.lightsUsed, date: Date(), seconds: r.seconds,
-                                       colour: colour == nil ? nil : pallet?.reference?.name, light: note)
+                                       colour: colour == nil ? nil : pallet?.reference?.name, light: note, photos: names)
             project.save()
             if let savedMask { try? savedMask.write(to: out.appendingPathComponent("mask.png")) }
             else if project.meta.source == "demo-textile" { DemoMask.write(for: project) }
@@ -388,6 +406,8 @@ struct FrameThumb: View {
     var maxPixel = 240
     @State private var image: UIImage?
     private static let cache = NSCache<NSString, UIImage>()
+    /// a new photo can have the name of one that was deleted
+    static func forget() { cache.removeAllObjects() }
 
     var body: some View {
         Look.pale
@@ -402,55 +422,6 @@ struct FrameThumb: View {
                 ImageUtils.load(url, maxPixel: px).map { UIImage(cgImage: $0) }
             }.value
             if let img { Self.cache.setObject(img, forKey: key); image = img }
-        }
-    }
-}
-
-struct FramesView: View {
-    @Bindable var project: Project
-    private let columns = [GridItem(.adaptive(minimum: 96), spacing: 12, alignment: .top)]
-
-    var body: some View {
-        Page(over: project.meta.name, title: "Photos",
-             sub: project.lightsAreCurrent ? "Tap a photo to leave it out of the RTI (e.g. a blurred shot or a wrong highlight). Tap again to use it." : nil) {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                ForEach(project.meta.frames.indices, id: \.self) { photo($0) }
-            }
-        }
-    }
-
-    private func photo(_ i: Int) -> some View {
-        let out = project.meta.excluded.contains(i)
-        let bad = project.lightsAreCurrent && !(project.meta.highlights?[i].valid ?? false)
-        return Button { toggle(i) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                FrameThumb(url: project.frameURLs[i]).aspectRatio(4 / 3, contentMode: .fit)
-                    .opacity(out ? 0.35 : 1)
-                    .overlay { if out { Cross().stroke(Look.red, lineWidth: 1.5) } }
-                HStack(spacing: 4) {
-                    Text(project.photoLabel(i)).monospacedDigit()
-                    if bad && !out { Image(systemName: "exclamationmark.triangle").foregroundStyle(Look.red) }
-                }
-                .font(.inter(.caption)).foregroundStyle(Look.dim)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Photo \(project.photoLabel(i))" + (out ? ", left out" : bad ? ", no light direction" : ""))
-    }
-
-    private func toggle(_ i: Int) {
-        guard project.lightsAreCurrent else { return }
-        if let k = project.meta.excluded.firstIndex(of: i) { project.meta.excluded.remove(at: k) } else { project.meta.excluded.append(i) }
-        project.save()
-    }
-}
-
-/// Two diagonals: this photo is left out.
-struct Cross: Shape {
-    func path(in r: CGRect) -> Path {
-        Path { p in
-            p.move(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
-            p.move(to: CGPoint(x: r.minX, y: r.maxY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
         }
     }
 }

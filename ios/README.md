@@ -31,7 +31,9 @@ orbiting raking light) and, at the end, live AR recorded on an iPhone 13 Pro.
 1. **Capture.** Put the iPhone on a tripod with a shiny black sphere next to the object, and move a hand-held
    light between shots (focus, exposure and white balance locked; ≈12 MP frames on an interval timer).
    Pinch to zoom from the ultra wide to several times the telephoto (one lens at a time, digital zoom in
-   between); tap to focus, or set the focus by hand with the slider's ◎ mode.
+   between); tap to focus. The button next to the slider chooses what it sets: brightness, focus or white balance
+   (colour temperature and tint). *Lock* holds all three. A white balance set by hand is fixed at once and is
+   kept for the next scans, until *Auto* is chosen.
    Or use a [light dome](#light-dome), import photos, or try **Demo capture: silk textile**.
 2. **Light directions.** Place a circle on the sphere; the app finds the highlight in every photo.
    Enter the sphere's real diameter to give the RTI its real size.
@@ -46,8 +48,8 @@ orbiting raking light) and, at the end, live AR recorded on an iPhone 13 Pro.
    Import menu › *Import from Files* and select the photos together with the dome's `.lp` file. Or open a
    project (also one imported from Photos) and use *Use a dome's light positions (.lp)* under Light
    directions, with your own `.lp` or the built-in UAntwerpen dome. The `.lp` lines are matched to the photos
-   by file name (case and extension ignored); when the names don't match and the counts are equal, line 1
-   is photo 1 (photos sorted by file name), and so on. A copy of the file is kept as `lights.lp` in the
+   by file name (case and extension ignored); when the names don't match, line 1 is photo 1 (photos sorted
+   by file name), and so on. With fewer photos than lights the last photos are taken to be missing. A copy of the file is kept as `lights.lp` in the
    project. No sphere is needed.
 7. **Import an RTI.** Import menu › *Import an RTI*: a zip or folder in relight's web format (`info.json`
    + `plane_N` images), such as relightCam's own RTI export or relight-cli with `-b ptm -p 18` or
@@ -100,7 +102,7 @@ colour chart.
    made from the other 11.
 5. Take the pallet out and scan on. *Use the calibration of another scan* takes the scale over when photo size
    and zoom are the same, and the colours when the white balance is too. Dome captures lock to the white balance
-   of the last colour calibration for that; *Forget the reference* releases it.
+   of the last colour calibration for that, unless it was set by hand; *Forget the reference* releases it.
 
 Share RTI adds `calibration.csv` with the patches and their ΔE00.
 
@@ -120,6 +122,17 @@ When the light is known this way, the normal map uses it too (`Core/NearNormals.
 to each LED, and the photos are read as linear light. On a scan of a flat worktop the median error of the normals fell
 from 16° to 6°. Without it, light is taken to come from far away. Rebuild older RTIs to get the better normals.
 
+## Albedo and textures
+
+With the normals comes the albedo: the colour of the cloth itself, without light and shadow. In every pixel the brightness of
+a photo, divided by the height of its LED, is ρ (n · d) / d.z for a matt surface; the least-squares fit that gives the normal n
+also gives ρ. Photos in which the pixel lies in the shadow hardly count. Red, green and blue share that fit, and the colour
+is the average over the photos with the same weights. The brightness is relative, because the exposure is in it.
+
+*Save and share › Albedo and normal map* saves `albedo.png` and `normals.png` for CLO 3D, Blender or Unity. When the size is
+measured (pallet, a ruler or a sphere), both carry it as DPI in a pHYs chunk (`Core/PNGScale.swift`). A size that is only
+estimated from how the light falls is not written. RTIs from before January 2027 must be rebuilt to get an albedo.
+
 ## Cloth larger than the dome
 
 On the page of a scan, *Scan the next piece* opens the camera with that scan shown faintly where the cloth should go.
@@ -137,10 +150,10 @@ expected place is taken, so slide the cloth to within a third of a repeat. All p
 | Highlight → light direction (threshold sweep, shrinking-window centroid, 2× reflection angle) | `Sphere::findHighlight`, `Sphere::computeDirections` (orthographic) | `Core/LightDetection.swift` |
 | Scale and colour correction from the calibration pallet (optional) | | `Core/PalletCalibration.swift`, `Core/PalletReading.swift`, `Views/PalletView.swift` |
 | PTM (6) / HSH (9) per-channel least squares, streamed photo by photo | `RtiBuilder` with `-b ptm` / `-b hsh`, colorspace rgb | `Core/RTIBuilder.swift`, `Core/RTIBasis.swift` |
-| Photometric-stereo normal map | relight-normals (simplified, Lambertian LSQ) | `Core/RTIBuilder.swift`, `Core/NearNormals.swift` |
+| Photometric-stereo normal map and albedo | relight-normals (simplified, Lambertian LSQ) | `Core/RTIBuilder.swift`, `Core/NearNormals.swift` |
 | Output `info.json` (+ `pixelSizeInMM`) and `plane_N.jpg` | relight web format | `Core/RTIBuilder.swift` |
-| 2D viewer: drag or tilt; RTI / specular / shaded / normals | relight.js / OpenLIME shader | `Viewer/RTIMetalView.swift` |
-| Export: RTI zip with OpenLIME `index.html`, photos + `.lp` | | `Core/Exporter.swift` |
+| 2D viewer: drag or tilt; RTI / specular / shaded / normals / albedo | relight.js / OpenLIME shader | `Viewer/RTIMetalView.swift` |
+| Export: RTI zip with OpenLIME `index.html`, albedo + normal map, photos + `.lp` | | `Core/Exporter.swift` |
 
 Projects live in `Documents/Projects/<name>/`, which shows up in the Files app.
 
@@ -164,7 +177,7 @@ did. Design note: [docs/cloth-viewer.md](docs/cloth-viewer.md).
   circles the textile as a raking light. **Tilt**: *Room* (lamp and gravity stay in the room, so the cloth
   swings) or *Walk around*.
 - **Look:** sheen for silk and metal threads (a half-vector approximation), the reverse side from a second
-  project, a warp grainline, and RTI / specular / shaded / normals modes.
+  project, a warp grainline, and RTI / specular / shaded / normals / albedo modes.
 - **Outline and repeat** (scissors): the viewer uses the photo in one of two ways, and this editor covers
   both. *Outline* is the shape of the piece (automatic detection with Vision, sphere removal, Add/Erase
   brushes). It's used whenever the sample is shown once: on the board, or with tiling off. *Repeat* is the
@@ -266,6 +279,8 @@ swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/jn/main.swift -o
 mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
 swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
 
+mkdir -p /tmp/ps && cp tools/photoset_test.swift /tmp/ps/main.swift
+swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/ps/main.swift -o /tmp/ps/test && /tmp/ps/test /tmp/ps/out
 mkdir -p /tmp/lm && cp tools/lp_match_test.swift /tmp/lm/main.swift
 swiftc RelightCam/Core/LightPositions.swift RelightCam/Core/LightFileMatch.swift /tmp/lm/main.swift -o /tmp/lm/test && /tmp/lm/test
 ```
@@ -279,7 +294,9 @@ swiftc RelightCam/Core/LightPositions.swift RelightCam/Core/LightFileMatch.swift
   (every file byte for byte), plus zips from ditto/Finder and Info-ZIP, a folder, and refused files (RBF,
   no RTI, a missing plane, not a zip, a path leaving the folder).
 - `join_test` evens out the light of made-up dome photos and joins scans of a large motif, a repeating pattern and a
-  plain cloth that were moved, turned and stretched.
+  plain cloth that were moved, turned and stretched, and of a cloth with embroidery and folds millimetres high.
+- `photoset_test` takes photos out of scans and puts photos in between: every photo keeps its own light and LED number,
+  the files follow, and undo puts everything back.
 - `dome_test` runs the light dome sequence (55 LEDs) against a virtual MIDI device: one photo per LED,
   on → photo → off, never two LEDs lit, all off at the end and after a cancel. It also reads the
   default .lp (60 LEDs) and checks .lp parsing (line ends, comments, errors) and importing a custom file.

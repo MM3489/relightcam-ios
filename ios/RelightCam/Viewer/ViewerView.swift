@@ -7,6 +7,16 @@ struct ViewerView: View {
     /// panel width from which the mode picker sits beside the light dome; grows with the text size
     @ScaledMetric(relativeTo: .subheadline) private var sideBySideWidth: CGFloat = 340
     @State private var panelWidth: CGFloat = 0
+    @State private var panelHeight: CGFloat = 0
+    @Environment(\.verticalSizeClass) private var heightClass
+
+    /// Upright, the picture stays clear of the controls: its middle is where the light comes from straight above.
+    /// On its side a phone is too low for that, so there the controls lie over the picture.
+    private var overPicture: Bool { heightClass == .compact || !showControls }
+
+    /// Albedo is only there for RTIs that have one
+    private var modes: [ViewerModel.Mode] { ViewerModel.Mode.allCases.filter { $0 != .albedo || project.hasAlbedo } }
+    private var sideBySide: Bool { panelWidth == 0 || panelWidth >= sideBySideWidth * (project.hasAlbedo ? 1.25 : 1) }
 
     private var lightColumn: some View {
         VStack(spacing: 6) {
@@ -23,7 +33,7 @@ struct ViewerView: View {
 
     private var modePicker: some View {
         Picker("Mode", selection: $model.mode) {
-            ForEach(ViewerModel.Mode.allCases) { Text($0.title).tag($0) }
+            ForEach(modes) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
     }
@@ -36,25 +46,26 @@ struct ViewerView: View {
             Image(systemName: "sun.max")
         }
         .font(.caption).foregroundStyle(Look.dim)
-        .disabled(model.mode == .normals || model.mode == .shaded)
+        .disabled(model.mode != .relight && model.mode != .specular)
     }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             RTIMetalView(dir: project.rtiDir, model: model, mode: model.mode, gain: model.gain,
                          light: model.light, tilt: model.tilt, recenter: model.recenter)
-                .ignoresSafeArea()
+                .padding(.bottom, overPicture ? 0 : panelHeight)
+                .ignoresSafeArea(edges: overPicture ? .all : [])
             if let e = model.error {
                 Text(e).font(.inter(.footnote)).foregroundStyle(Look.ink).padding().toolPanel().padding()
             }
             if showControls {
                 VStack(spacing: 10) {
-                    // The four mode names fit next to the light dome on 402 pt iPhones (a 346 pt panel).
-                    // Narrower panels (iPhone mini and SE, the iPhone Duo's outer screen, large text) give the
+                    // Without Albedo, the mode names fit next to the light dome on 402 pt iPhones (a 346 pt panel).
+                    // Narrower panels (iPhone mini and SE, the iPhone Duo's outer screen, large text) and five modes give the
                     // picker a row of its own instead of cutting "Specular" short. ViewThatFits can't decide
                     // this: the segmented control asks for more room than its labels need.
                     Group {
-                        if panelWidth == 0 || panelWidth >= sideBySideWidth {
+                        if sideBySide {
                             HStack(alignment: .center, spacing: 14) {
                                 lightColumn
                                 VStack(alignment: .leading, spacing: 8) {
@@ -88,7 +99,8 @@ struct ViewerView: View {
                 .padding(12)
                 .toolPanel()
                 .padding(.horizontal)
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
             }
         }
         .greyRoom(project.meta.name)

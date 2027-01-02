@@ -39,12 +39,18 @@ check(bare.imageNames == [nil, nil], "lines without a name")
 let r4 = try! LightFileMatch.match(bare, photoNames: ["a.jpg", "b.jpg"])
 check(r4.method == .order, "file without names: by order")
 
-// count mismatch without matching names, and no photos
+// fewer photos than lights: the last ones are taken to be missing
+let few = try! LightFileMatch.match(lp, photoNames: ["a.jpg", "b.jpg"])
+check(few.method == .order && few.directions == [lp.directions[0], lp.directions[1]], "fewer photos: the last lights have none")
+check(LightFileMatch.lastLEDs(photos: 57, lights: 60) == "LED 58 to 60" && LightFileMatch.lastLEDs(photos: 59, lights: 60) == "LED 60"
+      && LightFileMatch.lastLEDs(photos: 60, lights: 60) == nil, "says which LEDs have no photo")
+
+// too many photos without matching names, and no photos
 do {
-    _ = try LightFileMatch.match(lp, photoNames: ["a.jpg", "b.jpg"])
-    check(false, "count mismatch is refused")
+    _ = try LightFileMatch.match(lp, photoNames: ["a.jpg", "b.jpg", "c.jpg", "d.jpg"])
+    check(false, "more photos than lights is refused")
 } catch let e as LightFileMatch.MatchError {
-    check(e == .countMismatch(lights: 3, photos: 2), "count mismatch is refused")
+    check(e == .countMismatch(lights: 3, photos: 4), "more photos than lights is refused")
 } catch { check(false, "count mismatch error type") }
 check((try? LightFileMatch.match(lp, photoNames: [])) == nil, "no photos is refused")
 
