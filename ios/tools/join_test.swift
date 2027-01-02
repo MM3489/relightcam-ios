@@ -29,7 +29,10 @@ struct Noise {
 final class Cloth {
     let w = 1840, h = 1410
     var albedo: [Float], nx: [Float], ny: [Float]
-    enum Kind: String { case motif, repeating, plain }
+    /// height in mm; empty for flat cloth
+    var z: [Float] = []
+    /// thick: motifs and folds that are millimetres high
+    enum Kind: String { case motif, repeating, plain, thick }
 
     init(_ kind: Kind, seed: UInt64) {
         var r = Noise(s: seed)
@@ -46,6 +49,10 @@ final class Cloth {
         var warp = (0..<w).map { _ in Float(r.next()) * 0.09 }, weft = (0..<h).map { _ in Float(r.next()) * 0.09 }
         for i in stride(from: 0, to: w - 3, by: 4) { for k in 1..<4 { warp[i + k] = warp[i] } }
         for i in stride(from: 0, to: h - 3, by: 4) { for k in 1..<4 { weft[i + k] = weft[i] } }
+        if kind == .thick {
+            let folds = field(40, 1.6)
+            z = ScanJoin.blur((0..<n).map { folds[$0] + (shape[$0] > 0.3 ? 2 : 0) }, w, h, radius: 3)
+        }
         for y in 0..<h {
             for x in 0..<w {
                 let i = y * w + x, X = Float(Double(x) * mm), Y = Float(Double(y) * mm)
@@ -53,9 +60,14 @@ final class Cloth {
                 nx[i] = 0.22 * cos(a) * sin(b); ny[i] = 0.22 * sin(a) * cos(b)
                 var dark: Float = 0
                 switch kind {
-                case .motif: dark = shape[i] > 0.3 ? 1 : 0
+                case .motif, .thick: dark = shape[i] > 0.3 ? 1 : 0
                 case .repeating: dark = sin(2 * Float.pi * X / 30) * sin(2 * Float.pi * Y / 30) > 0.3 ? 1 : 0
                 case .plain: break
+                }
+                if !z.isEmpty {
+                    let m = 2 * Float(mm)
+                    nx[i] -= (z[min(n - 1, i + 1)] - z[max(0, i - 1)]) / m
+                    ny[i] -= (z[min(n - 1, i + w)] - z[max(0, i - w)]) / m
                 }
                 albedo[i] = max(0.03, 0.42 * (1 + warp[x] + weft[y] + uneven[i]) * (1 - 0.45 * dark))
             }
@@ -65,7 +77,20 @@ final class Cloth {
     /// place of photo pixel (x, y) on the cloth, in cloth pixels
     struct Pose { var x: Double, y: Double, angle: Double, stretch: Double }
 
+    /// what is higher lies closer to the camera, 230 mm above the cloth
     func at(_ p: Pose, _ x: Double, _ y: Double) -> (Double, Double) {
+        guard !z.isEmpty else { return flat(p, x, y) }
+        let cx = Double(W) / 2, cy = Double(H) / 2
+        var height = 0.0, q = (0.0, 0.0)
+        for _ in 0..<4 {
+            let f = 1 - height / 230
+            q = flat(p, cx + (x - cx) * f, cy + (y - cy) * f)
+            height = Double(z[max(0, min(h - 1, Int(q.1))) * w + max(0, min(w - 1, Int(q.0)))])
+        }
+        return q
+    }
+
+    private func flat(_ p: Pose, _ x: Double, _ y: Double) -> (Double, Double) {
         let u = x - Double(W) / 2, v = y - Double(H) / 2
         let sx = p.stretch / mm * sin(v / 130 + p.x), sy = p.stretch / mm * cos(u / 110 + p.y)
         return (p.x + cos(p.angle) * u - sin(p.angle) * v + sx, p.y + sin(p.angle) * u + cos(p.angle) * v + sy)
@@ -170,7 +195,7 @@ func error(_ m: ScanJoin.Match, _ a: Cloth.Pose, _ b: Cloth.Pose, _ c: Cloth) ->
     }.sorted()
     return e[e.count * 9 / 10]
 }
-for (kind, seed) in [(Cloth.Kind.repeating, UInt64(11)), (.plain, 12)] {
+for (kind, seed) in [(Cloth.Kind.repeating, UInt64(11)), (.plain, 12), (.thick, 7)] {
     let c = Cloth(kind, seed: seed)
     let a = try c.scan(first, into: out.appendingPathComponent("\(kind)-a"), seed: 4), b = try c.scan(second, into: out.appendingPathComponent("\(kind)-b"), seed: 5)
     let s = scans(a, b) { LightField.estimate($0, lights: leds) }
@@ -178,7 +203,7 @@ for (kind, seed) in [(Cloth.Kind.repeating, UInt64(11)), (.plain, 12)] {
     t0 = Date()
     if let r = try? ScanJoin.place(maps, s, used: 0.8) {
         let e = error(r.matches[0], first, second, c)
-        check(e < 0.35, "\(kind) cloth: 90 % of \(r.matches[0].pa.count) points within \(f(e)) mm (\(f(-t0.timeIntervalSinceNow, 1)) s)")
+        check(e < (kind == .thick ? 1 : 0.35), "\(kind) cloth: 90 % of \(r.matches[0].pa.count) points within \(f(e)) mm (\(f(-t0.timeIntervalSinceNow, 1)) s)")
     } else { check(false, "\(kind) cloth: no fit") }
     try? FileManager.default.removeItem(at: a[0].deletingLastPathComponent()); try? FileManager.default.removeItem(at: b[0].deletingLastPathComponent())
     if kind == .plain {

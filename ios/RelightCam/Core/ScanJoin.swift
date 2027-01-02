@@ -193,6 +193,29 @@ enum ScanJoin {
 
     // MARK: - matching two scans
 
+    /// Below this quality (0…1) the place is wrong. On flat cloth the right place gives 0.9 or more; on a real cloth with
+    /// thick embroidery and folds it gave 0.25, where wrong places give at most 0.11.
+    private static let wrong = 0.15
+
+    /// How far the cloth around a point moved, besides the turn and movement of the whole scan.
+    struct Bulge {
+        var at: [SIMD2<Double>] = [], off: [SIMD2<Double>] = []
+
+        /// `skipping`: a point that is itself in the list doesn't count
+        func move(at p: SIMD2<Double>, skipping: Bool = false) -> SIMD2<Double> {
+            var sum = SIMD2<Double>(0, 0), n = 0.05
+            for (q, o) in zip(at, off) {
+                if skipping && q == p { continue }
+                let e: SIMD2<Double> = p - q
+                let far: Double = e.x * e.x + e.y * e.y
+                let k: Double = exp(-far / (2 * 0.035 * 0.035))
+                sum += o * k
+                n += k
+            }
+            return sum / n
+        }
+    }
+
     /// Finds scan b in the photo of scan a. `near`: about where it should be. Of several places that fit equally
     /// well (a pattern that repeats) the one closest to `near` wins. `used`: the middle part of the photos that counts.
     static func match(_ a: Map, _ b: Map, index: (Int, Int) = (0, 1), near: Pose, used: Double,
@@ -200,21 +223,31 @@ enum ScanJoin {
         guard a.width == b.width, a.height == b.height, let c = coarse(a, b, near: near, used: used, reach: reach, turn: turn), c.score > 0.2 else { return nil }
         let W = Double(a.width)
         var pose = c.pose, pa: [SIMD2<Double>] = [], pb: [SIMD2<Double>] = [], tried = 0
-        for (half, rad, step) in [(24, 11, 2), (20, 4, 1)] {
-            (pa, pb, tried) = patches(a, b, pose: pose, used: used, half: half, rad: rad, step: step)
+        var bulge = Bulge(), quality = 0.0
+        for (half, rad, step) in [(24, 11, 2), (20, 5, 1)] {
+            (pa, pb, tried) = patches(a, b, pose: pose, bulge: bulge, used: used, half: half, rad: rad, step: step)
             guard pa.count >= 8 else { return nil }
-            var keep = Array(pa.indices)
+            var keep = Array(pa.indices), off: [SIMD2<Double>] = []
             for _ in 0..<8 {
                 pose = rigid(keep.map { pa[$0] }, keep.map { pb[$0] })
-                let d = pa.indices.map { i -> Double in let e = pb[i] - pose.toScan(pa[i]); return (e.x * e.x + e.y * e.y).squareRoot() }
+                off = pa.indices.map { pb[$0] - pose.toScan(pa[$0]) }
+                // Folds and embroidery lie closer to the camera and shift with the place in the photo, together with
+                // what is around them. So a square is wrong when it moved differently from its neighbours.
+                let around = Bulge(at: keep.map { pa[$0] }, off: keep.map { off[$0] })
+                let d = pa.indices.map { i -> Double in
+                    let e: SIMD2<Double> = off[i] - around.move(at: pa[i], skipping: true)
+                    return (e.x * e.x + e.y * e.y).squareRoot()
+                }
                 let mid = keep.map { d[$0] }.sorted()[keep.count / 2]
                 let next = pa.indices.filter { d[$0] < max(3 * mid, 1.5 / W) }
                 if next.count < 8 || next == keep { break }
                 keep = next
             }
             pa = keep.map { pa[$0] }; pb = keep.map { pb[$0] }
+            if quality == 0 { quality = c.score * Double(pa.count) / Double(tried) }  // how alike, and how many of the squares agree
+            bulge = Bulge(at: pa, off: keep.map { off[$0] })
         }
-        guard pa.count >= 10, Double(pa.count) > 0.3 * Double(tried) else { return nil }
+        guard pa.count >= 10, quality > wrong else { return nil }
         return Match(a: index.0, b: index.1, score: c.score, pa: pa, pb: pb, pose: pose)
     }
 
@@ -300,8 +333,8 @@ enum ScanJoin {
         return top + (low - top) * ty
     }
 
-    /// Looks up small squares of a in b, near where `pose` puts them.
-    private static func patches(_ a: Map, _ b: Map, pose: Pose, used: Double, half: Int, rad: Int, step: Int) -> ([SIMD2<Double>], [SIMD2<Double>], Int) {
+    /// Looks up small squares of a in b, near where `pose` and `bulge` put them.
+    private static func patches(_ a: Map, _ b: Map, pose: Pose, bulge: Bulge, used: Double, half: Int, rad: Int, step: Int) -> ([SIMD2<Double>], [SIMD2<Double>], Int) {
         let w = a.width, h = a.height, W = Double(w), cx = W / 2, cy = Double(h) / 2
         let ux = used * cx - Double(half), uy = used * cy - Double(half)
         let gap = max(12, W / 38), margin = Double(half + rad) * 1.15 + 2
@@ -319,7 +352,7 @@ enum ScanJoin {
         var out = [(SIMD2<Double>, SIMD2<Double>)?](repeating: nil, count: at.count)
         let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: at.count) { k in
-            let r = lookUp(at[k], a, b, pose: pose, half: half, rad: rad, step: step)
+            let r = lookUp(at[k], a, b, pose: pose, bulge: bulge, half: half, rad: rad, step: step)
             lock.lock(); out[k] = r; lock.unlock()
         }
         let ok = out.compactMap { $0 }
@@ -327,14 +360,15 @@ enum ScanJoin {
     }
 
     /// One square of a around `at` (pixels from the middle): the same point of the cloth in a and in b, or nil if it isn't clear.
-    private static func lookUp(_ at: SIMD2<Double>, _ a: Map, _ b: Map, pose: Pose, half: Int, rad: Int, step: Int) -> (SIMD2<Double>, SIMD2<Double>)? {
+    private static func lookUp(_ at: SIMD2<Double>, _ a: Map, _ b: Map, pose: Pose, bulge: Bulge, half: Int, rad: Int, step: Int) -> (SIMD2<Double>, SIMD2<Double>)? {
         let w = a.width, h = a.height, W = Double(w), cx = W / 2, cy = Double(h) / 2
         let side = 2 * half / step + 1, reach = half + rad, span = 2 * reach + 1
         let ca = Float(cos(pose.angle)), sa = Float(sin(pose.angle))
         // the middle of pixel i is at i + 0.5 − width / 2
         let ax = Int((at.x + cx - 0.5).rounded()), ay = Int((at.y + cy - 0.5).rounded())
         let p = SIMD2<Double>(Double(ax) + 0.5 - cx, Double(ay) + 0.5 - cy)
-        let q: SIMD2<Double> = pose.toScan(p / W) * W
+        let expected: SIMD2<Double> = pose.toScan(p / W) + bulge.move(at: p / W)
+        let q: SIMD2<Double> = expected * W
         let qx = Float(q.x + cx - 0.5), qy = Float(q.y + cy - 0.5)
 
         // b around the expected place, turned like a

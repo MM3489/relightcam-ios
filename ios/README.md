@@ -294,7 +294,7 @@ swiftc RelightCam/Core/LightPositions.swift RelightCam/Core/LightFileMatch.swift
   (every file byte for byte), plus zips from ditto/Finder and Info-ZIP, a folder, and refused files (RBF,
   no RTI, a missing plane, not a zip, a path leaving the folder).
 - `join_test` evens out the light of made-up dome photos and joins scans of a large motif, a repeating pattern and a
-  plain cloth that were moved, turned and stretched.
+  plain cloth that were moved, turned and stretched, and of a cloth with embroidery and folds millimetres high.
 - `photoset_test` takes photos out of scans and puts photos in between: every photo keeps its own light and LED number,
   the files follow, and undo puts everything back.
 - `dome_test` runs the light dome sequence (55 LEDs) against a virtual MIDI device: one photo per LED,
