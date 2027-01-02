@@ -8,6 +8,10 @@ struct ViewerView: View {
     @ScaledMetric(relativeTo: .subheadline) private var sideBySideWidth: CGFloat = 340
     @State private var panelWidth: CGFloat = 0
 
+    /// Albedo is only there for RTIs that have one
+    private var modes: [ViewerModel.Mode] { ViewerModel.Mode.allCases.filter { $0 != .albedo || project.hasAlbedo } }
+    private var sideBySide: Bool { panelWidth == 0 || panelWidth >= sideBySideWidth * (project.hasAlbedo ? 1.25 : 1) }
+
     private var lightColumn: some View {
         VStack(spacing: 6) {
             LightIndicator(light: model.light)
@@ -23,7 +27,7 @@ struct ViewerView: View {
 
     private var modePicker: some View {
         Picker("Mode", selection: $model.mode) {
-            ForEach(ViewerModel.Mode.allCases) { Text($0.title).tag($0) }
+            ForEach(modes) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
     }
@@ -36,7 +40,7 @@ struct ViewerView: View {
             Image(systemName: "sun.max")
         }
         .font(.caption).foregroundStyle(Look.dim)
-        .disabled(model.mode == .normals || model.mode == .shaded)
+        .disabled(model.mode != .relight && model.mode != .specular)
     }
 
     var body: some View {
@@ -49,12 +53,12 @@ struct ViewerView: View {
             }
             if showControls {
                 VStack(spacing: 10) {
-                    // The four mode names fit next to the light dome on 402 pt iPhones (a 346 pt panel).
-                    // Narrower panels (iPhone mini and SE, the iPhone Duo's outer screen, large text) give the
+                    // Without Albedo, the mode names fit next to the light dome on 402 pt iPhones (a 346 pt panel).
+                    // Narrower panels (iPhone mini and SE, the iPhone Duo's outer screen, large text) and five modes give the
                     // picker a row of its own instead of cutting "Specular" short. ViewThatFits can't decide
                     // this: the segmented control asks for more room than its labels need.
                     Group {
-                        if panelWidth == 0 || panelWidth >= sideBySideWidth {
+                        if sideBySide {
                             HStack(alignment: .center, spacing: 14) {
                                 lightColumn
                                 VStack(alignment: .leading, spacing: 8) {

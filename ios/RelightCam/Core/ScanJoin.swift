@@ -671,7 +671,7 @@ enum ScanJoin {
 
         // each scan's coefficients go to a file, so that only one scan is in memory at a time
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("join-\(UUID().uuidString)", isDirectory: true)
-        let need = Int64(n) * Int64(npx) * Int64(3 * k + 3) * 4 + 100_000_000
+        let need = Int64(n) * Int64(npx) * Int64(3 * k + 6) * 4 + 100_000_000
         if let free = try? FileManager.default.attributesOfFileSystem(forPath: NSTemporaryDirectory())[.systemFreeSize] as? NSNumber, free.int64Value < need { throw JoinError.space }
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -682,12 +682,13 @@ enum ScanJoin {
                 let fit = try RTIBuilder.fit(frames: s.frames, lights: turned(s.lights, poses[i].angle), basis: basis, width: w, height: h,
                                              colour: s.colour, light: s.light, turn: poses[i].angle) { p, _ in progress(from + part * p, "Fitting scan \(i + 1) of \(n)") }
                 let url = tmp.appendingPathComponent("\(i)")
-                guard FileManager.default.createFile(atPath: url.path, contents: nil), let out = FileHandle(forWritingAtPath: url.path), let nrm = fit.normals else { throw JoinError.space }
+                guard FileManager.default.createFile(atPath: url.path, contents: nil), let out = FileHandle(forWritingAtPath: url.path), let nrm = fit.normals, let albedo = fit.albedo else { throw JoinError.space }
                 defer { try? out.close() }
                 for j in 0..<k {
                     try out.write(contentsOf: Data(bytesNoCopy: fit.coef + 3 * j * npx, count: 3 * npx * 4, deallocator: .none))
                 }
                 try out.write(contentsOf: Data(bytesNoCopy: nrm, count: 3 * npx * 4, deallocator: .none))
+                try out.write(contentsOf: Data(bytesNoCopy: albedo, count: 3 * npx * 4, deallocator: .none))
             }
             files.append(try Data(contentsOf: tmp.appendingPathComponent("\(i)"), options: .alwaysMapped))
         }
@@ -721,7 +722,8 @@ enum ScanJoin {
             return UnsafePointer(canvas)
         }
         try RTIBuilder.write(width: CW, height: CH, basis: basis, lights: scans[0].lights, pixelSizeMM: pixelSizeMM.flatMap { $0(L.scale) }, output: output,
-                             plane: { compose($0, level) }, normals: { compose(k, [[Float]](repeating: [1, 1, 1], count: n)) }) { progress(0.86 + 0.14 * $0, $1) }
+                             plane: { compose($0, level) }, normals: { compose(k, [[Float]](repeating: [1, 1, 1], count: n)) },
+                             albedo: { compose(k + 1, level) }) { progress(0.86 + 0.14 * $0, $1) }
         return Result(width: CW, height: CH, scale: L.scale, lightsUsed: scans.map(\.lights.count).min() ?? 0,
                       seconds: Date().timeIntervalSince(t0), error: gaps.isEmpty ? 0 : gaps[gaps.count / 2])
     }

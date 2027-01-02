@@ -204,6 +204,8 @@ for j in 0..<9 {
     let px = ImageUtils.rgba(ImageUtils.load(rti.appendingPathComponent("plane_\(j).jpg"))!, width: result.width, height: result.height)
     for i in lum.indices { lum[i] += weights[j] * (Double(px[i * 4 + 1]) / 255 - info.materials[0].bias[3 * j + 1]) * info.materials[0].scale[3 * j + 1] }
 }
+// the same for the albedo, which should be the cloth itself
+let plain = ImageUtils.rgba(ImageUtils.load(rti.appendingPathComponent("albedo.png"))!, width: result.width, height: result.height)
 let maps = try pair.map { try ScanJoin.map(of: $0) }, placed = try ScanJoin.place(maps, pair, used: 0.8)
 check(error(placed.matches[0], first, second, motif) < 0.35, "large motif: 90 % of points within \(f(error(placed.matches[0], first, second, motif))) mm")
 let L = ScanJoin.layout(placed.poses, ratio: Double(H) / Double(W), used: 0.8, pieceWidth: W, maxPixels: 7_000_000, maxSide: 4096)
@@ -218,18 +220,22 @@ for y in 0..<result.height {
 }
 // columns of cells: measured / real brightness must not change from left to right
 let columns = 24, cw = result.width / columns
-let ratio = (0..<columns).map { k -> Double in
-    var a = 0.0, b = 0.0
-    for y in 0..<result.height { for x in (k * cw)..<((k + 1) * cw) { a += ColorMath.decode(max(0, lum[y * result.width + x])); b += want[y * result.width + x] } }
-    return a / b
+func border(_ name: String, _ value: (Int) -> Double) {
+    let ratio = (0..<columns).map { k -> Double in
+        var a = 0.0, b = 0.0
+        for y in 0..<result.height { for x in (k * cw)..<((k + 1) * cw) { a += value(y * result.width + x); b += want[y * result.width + x] } }
+        return a / b
+    }
+    var steps = 0.0
+    for k in 1..<ratio.count {
+        let s: Double = abs(ratio[k] / ratio[k - 1] - 1)
+        steps = max(steps, s)
+    }
+    let range: Double = ratio.max()! / ratio.min()! - 1
+    check(steps < 0.04 && range < 0.12, "\(name) without visible border: largest step \(f(steps * 100, 1)) %, from side to side \(f(range * 100, 1)) %")
 }
-var steps = 0.0
-for k in 1..<ratio.count {
-    let s: Double = abs(ratio[k] / ratio[k - 1] - 1)
-    steps = max(steps, s)
-}
-let range: Double = ratio.max()! / ratio.min()! - 1
-check(steps < 0.04 && range < 0.12, "no visible border: largest step \(f(steps * 100, 1)) %, from side to side \(f(range * 100, 1)) %")
+border("RTI") { ColorMath.decode(max(0, lum[$0])) }
+border("albedo") { ColorMath.decode(Double(plain[4 * $0 + 1]) / 255) }
 
 // a third piece below the second: the cloth was moved up
 let third = Cloth.Pose(x: second.x - 9, y: second.y + 0.56 * Double(H) + 10, angle: 0.02, stretch: 0.3)

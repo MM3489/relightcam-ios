@@ -237,11 +237,17 @@ struct ProjectView: View {
         }
     }
 
+    private var sizeKnown: Bool { project.framePixelSizeMM != nil || project.meta.pixelSizeMM != nil }
+
     private var shareStep: some View {
         Step(title: "Save and share", stage: .now) {
             VStack(spacing: 0) {
                 Button { export { try Exporter.exportRTI(project) } } label: {
                     Label("RTI (relight format and web viewer)", systemImage: "square.and.arrow.up")
+                }
+                .disabled(!project.hasRTI || exporting)
+                Button { export { try Exporter.exportTextures(project) } } label: {
+                    Label("Albedo and normal map for CLO 3D or Blender", systemImage: "square.on.square.dashed")
                 }
                 .disabled(!project.hasRTI || exporting)
                 if !project.isRTIOnly {
@@ -253,6 +259,9 @@ struct ProjectView: View {
             }
             .buttonStyle(.row)
             if exporting { ProgressView() }
+            if project.hasRTI && !sizeKnown {
+                Text("The size of this scan isn't known, so the textures have no DPI. Mark the pallet, or a ruler that lies next to the cloth, and rebuild.").hint()
+            }
             Text("Projects are also in the Files app under On My iPhone › relightCam › Projects.").hint()
         }
     }

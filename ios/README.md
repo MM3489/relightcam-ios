@@ -120,6 +120,17 @@ When the light is known this way, the normal map uses it too (`Core/NearNormals.
 to each LED, and the photos are read as linear light. On a scan of a flat worktop the median error of the normals fell
 from 16° to 6°. Without it, light is taken to come from far away. Rebuild older RTIs to get the better normals.
 
+## Albedo and textures
+
+With the normals comes the albedo: the colour of the cloth itself, without light and shadow. In every pixel the brightness of
+a photo, divided by the height of its LED, is ρ (n · d) / d.z for a matt surface; the least-squares fit that gives the normal n
+also gives ρ. Photos in which the pixel lies in the shadow hardly count. Red, green and blue share that fit, and the colour
+is the average over the photos with the same weights. The brightness is relative, because the exposure is in it.
+
+*Save and share › Albedo and normal map* saves `albedo.png` and `normals.png` for CLO 3D, Blender or Unity. When the size is
+measured (pallet, a ruler or a sphere), both carry it as DPI in a pHYs chunk (`Core/PNGScale.swift`). A size that is only
+estimated from how the light falls is not written. RTIs from before January 2027 must be rebuilt to get an albedo.
+
 ## Cloth larger than the dome
 
 On the page of a scan, *Scan the next piece* opens the camera with that scan shown faintly where the cloth should go.
@@ -137,10 +148,10 @@ expected place is taken, so slide the cloth to within a third of a repeat. All p
 | Highlight → light direction (threshold sweep, shrinking-window centroid, 2× reflection angle) | `Sphere::findHighlight`, `Sphere::computeDirections` (orthographic) | `Core/LightDetection.swift` |
 | Scale and colour correction from the calibration pallet (optional) | | `Core/PalletCalibration.swift`, `Core/PalletReading.swift`, `Views/PalletView.swift` |
 | PTM (6) / HSH (9) per-channel least squares, streamed photo by photo | `RtiBuilder` with `-b ptm` / `-b hsh`, colorspace rgb | `Core/RTIBuilder.swift`, `Core/RTIBasis.swift` |
-| Photometric-stereo normal map | relight-normals (simplified, Lambertian LSQ) | `Core/RTIBuilder.swift`, `Core/NearNormals.swift` |
+| Photometric-stereo normal map and albedo | relight-normals (simplified, Lambertian LSQ) | `Core/RTIBuilder.swift`, `Core/NearNormals.swift` |
 | Output `info.json` (+ `pixelSizeInMM`) and `plane_N.jpg` | relight web format | `Core/RTIBuilder.swift` |
-| 2D viewer: drag or tilt; RTI / specular / shaded / normals | relight.js / OpenLIME shader | `Viewer/RTIMetalView.swift` |
-| Export: RTI zip with OpenLIME `index.html`, photos + `.lp` | | `Core/Exporter.swift` |
+| 2D viewer: drag or tilt; RTI / specular / shaded / normals / albedo | relight.js / OpenLIME shader | `Viewer/RTIMetalView.swift` |
+| Export: RTI zip with OpenLIME `index.html`, albedo + normal map, photos + `.lp` | | `Core/Exporter.swift` |
 
 Projects live in `Documents/Projects/<name>/`, which shows up in the Files app.
 
@@ -164,7 +175,7 @@ did. Design note: [docs/cloth-viewer.md](docs/cloth-viewer.md).
   circles the textile as a raking light. **Tilt**: *Room* (lamp and gravity stay in the room, so the cloth
   swings) or *Walk around*.
 - **Look:** sheen for silk and metal threads (a half-vector approximation), the reverse side from a second
-  project, a warp grainline, and RTI / specular / shaded / normals modes.
+  project, a warp grainline, and RTI / specular / shaded / normals / albedo modes.
 - **Outline and repeat** (scissors): the viewer uses the photo in one of two ways, and this editor covers
   both. *Outline* is the shape of the piece (automatic detection with Vision, sphere removal, Add/Erase
   brushes). It's used whenever the sample is shown once: on the board, or with tiling off. *Repeat* is the

@@ -325,6 +325,10 @@ struct HelpView: View {
                         Text("LEDs in a small dome light one side of the cloth more than the other. The app evens this out in every RTI, worked out from the photos. It does so more precisely when you scan a plain, matt white sheet once with the same zoom: Scan a white sheet, on the page of a scan.")
                         Text("The normal map also takes into account where each LED of the dome is. Rebuild an RTI from before January 2027 to get these normals.")
                     }
+                    part("Albedo and textures") {
+                        Text("The albedo is the colour of the cloth itself, without light and shadow. The app works it out together with the normal map; see it under Albedo in the relightable image. Under Save and share, Albedo and normal map gives both as PNG for CLO 3D, Blender or Unity. When the size is known from the pallet, a ruler or the sphere, both files carry it as DPI.")
+                        Text("The colour is only calibrated with the colour card of the pallet, and its brightness is relative. It assumes matt, opaque cloth: satin, metal thread and lace give errors.")
+                    }
                     part("Calibration pallet (optional)") {
                         Text("The pallet gives the RTI its real size and corrected colours. Push it into the dome and scan it once. In the project, tap Mark the pallet, put L and R on the two checkered corners (50 mm apart) and tap Read pallet.")
                         Text("Colours need a reference: import the measured values of the card (CIELAB, D50, 2°) as a .csv, or use one scan as the reference for the others. The second makes scans comparable, but says nothing about absolute colour.")

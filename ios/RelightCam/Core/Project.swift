@@ -101,6 +101,9 @@ final class Project: Identifiable, Hashable {
         meta.rti != nil && FileManager.default.fileExists(atPath: rtiDir.appendingPathComponent("info.json").path)
     }
 
+    /// RTIs from before January 2027 have no albedo, and neither do most imported ones.
+    var hasAlbedo: Bool { hasRTI && FileManager.default.fileExists(atPath: rtiDir.appendingPathComponent("albedo.png").path) }
+
     /// Frames with a detected highlight that the user did not exclude.
     var usableIndices: [Int] {
         guard let hs = meta.highlights, hs.count == meta.frames.count else { return [] }
