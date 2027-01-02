@@ -113,7 +113,7 @@ final class RTIMetalRenderer: NSObject, MTKViewDelegate {
         let set = try RTITextures.load(dir: dir, device: device, queue: q)
         planes = set.planes
         normals = set.normals
-        albedo = RTITextures.albedo(dir: dir, info: info, device: device, queue: q)
+        albedo = RTITextures.albedo(dir: dir, info: set.info, device: device, queue: q)
         super.init()
     }
 
