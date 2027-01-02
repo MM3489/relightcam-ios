@@ -7,6 +7,12 @@ struct ViewerView: View {
     /// panel width from which the mode picker sits beside the light dome; grows with the text size
     @ScaledMetric(relativeTo: .subheadline) private var sideBySideWidth: CGFloat = 340
     @State private var panelWidth: CGFloat = 0
+    @State private var panelHeight: CGFloat = 0
+    @Environment(\.verticalSizeClass) private var heightClass
+
+    /// Upright, the picture stays clear of the controls: its middle is where the light comes from straight above.
+    /// On its side a phone is too low for that, so there the controls lie over the picture.
+    private var overPicture: Bool { heightClass == .compact || !showControls }
 
     /// Albedo is only there for RTIs that have one
     private var modes: [ViewerModel.Mode] { ViewerModel.Mode.allCases.filter { $0 != .albedo || project.hasAlbedo } }
@@ -47,7 +53,8 @@ struct ViewerView: View {
         ZStack(alignment: .bottom) {
             RTIMetalView(dir: project.rtiDir, model: model, mode: model.mode, gain: model.gain,
                          light: model.light, tilt: model.tilt, recenter: model.recenter)
-                .ignoresSafeArea()
+                .padding(.bottom, overPicture ? 0 : panelHeight)
+                .ignoresSafeArea(edges: overPicture ? .all : [])
             if let e = model.error {
                 Text(e).font(.inter(.footnote)).foregroundStyle(Look.ink).padding().toolPanel().padding()
             }
@@ -92,7 +99,8 @@ struct ViewerView: View {
                 .padding(12)
                 .toolPanel()
                 .padding(.horizontal)
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
             }
         }
         .greyRoom(project.meta.name)

@@ -218,19 +218,14 @@ struct RTIMetalView: UIViewRepresentable {
             let sinA = simd_length(axis)
             var L = SIMD3<Double>(0, 0, 1)
             if sinA > 1e-6 {
-                let angle = min(atan2(sinA, simd_dot(u0, up)) * 2, 85 * Double.pi / 180)
+                let angle = min(atan2(sinA, simd_dot(u0, up)) * 2, LightAim.lowest)
                 L = simd_quatd(angle: angle, axis: axis / sinA).act(L)
             }
             apply(SIMD3<Float>(Float(L.x), Float(L.y), Float(max(0, L.z))))
         }
 
         func setLight(at p: CGPoint, in v: UIView) {
-            let R = min(v.bounds.width, v.bounds.height) * 0.45
-            var x = Float((p.x - v.bounds.midX) / R)
-            var y = Float(-(p.y - v.bounds.midY) / R)
-            let r = (x * x + y * y).squareRoot()
-            if r > 0.995 { x *= 0.995 / r; y *= 0.995 / r }
-            apply(SIMD3<Float>(x, y, max(0, 1 - x * x - y * y).squareRoot()))
+            apply(LightAim.direction(at: CGPoint(x: p.x - v.bounds.minX, y: p.y - v.bounds.minY), in: v.bounds.size))
         }
 
         @objc func light(_ g: UIPanGestureRecognizer) {
