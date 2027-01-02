@@ -305,7 +305,7 @@ struct HelpView: View {
                         Label("A dark room.", systemImage: "moon.fill")
                     }
                     Step(number: 1, title: "Frame and lock", stage: .now) {
-                        Text("Frame the object and the sphere (pinch to zoom), tap to focus or set it with the slider's ◎ mode, set the brightness with the light on, then tap Lock.")
+                        Text("Frame the object and the sphere (pinch to zoom), tap to focus, and set the brightness and white balance with the light on. The button next to the slider chooses what it sets: brightness, focus or white balance. Then tap Lock, which holds all three.")
                     }
                     Step(number: 2, title: "Start the photos", stage: .now) {
                         Text("Tap the settings button left of the red button, choose Manual and a time between photos (2 s is a good start). Press the red button: after the start timer the app takes a photo at every click.")
@@ -317,6 +317,9 @@ struct HelpView: View {
                         LightPlan(directions: DomePlan.lights, highlight: 0)
                             .frame(width: 200, height: 200).frame(maxWidth: .infinity)
                         Text("The capture screen is set to the UA dome. Connect the dome's Arduino with a USB cable, frame with the framing LED on and press the red button. The start timer gives you 5 to 20 seconds to lay a cloth over the dome. Then relightCam lights each LED in turn and takes one photo per LED. The dome's light positions (a relight .lp file, the UAntwerpen 60-LED textile dome by default) give every photo its light direction, so no sphere is needed.")
+                    }
+                    part("Remove or add photos") {
+                        Text("On the page of a scan, tap Edit photos. Tap a photo to see it with its light, leave it out of the RTI or delete it. Tap the + beside it to add photos at that spot; an open place shows which LED has no photo yet. Then rebuild the RTI.")
                     }
                     part("Cloth larger than the dome") {
                         Text("Scan one piece, then tap Scan the next piece on its page. The camera shows the last piece faintly where it should go: slide the cloth until it roughly covers it. The pieces must share about a third of the picture, and the cloth must lie flat. When all pieces are scanned, tap Join.")

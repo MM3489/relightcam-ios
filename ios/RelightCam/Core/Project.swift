@@ -12,6 +12,8 @@ struct RTIMeta: Codable, Equatable {
     var colour: String?
     /// how the light was evened out (nil: built before the app did that)
     var light: String?
+    /// the photos it was made from (nil: not written down, for RTIs from before January 2027)
+    var photos: [String]?
 }
 
 /// For a cloth that is larger than the dome: this scan was laid against another one.
@@ -61,6 +63,8 @@ struct ProjectMeta: Codable {
     var cloth: ClothSettings?
     /// light dome captures: the LED (0-based, = MIDI note) that lit each frame, by file name
     var leds: [String: Int]?
+    /// the LED numbers were not recorded during the capture, but follow from the light file
+    var ledsGuessed: Bool?
     /// name of the dome light file the light directions came from (nil when they came from the sphere)
     var lightsFrom: String?
     /// imported RTI: real size, mm per pixel (from its info.json)
@@ -169,15 +173,37 @@ final class Project: Identifiable, Hashable {
     /// has no light for are marked unusable. Keeps a copy of the file in the project when `text` is given.
     @discardableResult
     func applyLightFile(_ lights: LightPositions, text: String? = nil) throws -> LightFileMatch.Result {
-        let names = meta.frames.map { meta.originalNames?[$0] ?? $0 }
-        let r = try LightFileMatch.match(lights, photoNames: names)
+        let r = try matchLights(lights)
         meta.highlights = r.directions.map { d in
             d.map { Highlight(x: 0, y: 0, valid: true, dir: $0) } ?? Highlight(x: 0, y: 0, valid: false, dir: [0, 0, 1])
         }
         meta.lightsFrom = lights.name
+        if r.method != .leds { // so every photo keeps its LED when others are taken out
+            meta.leds = nil
+            meta.ledsGuessed = nil
+            meta.keepLeds(lights)
+        }
         if let text { try? text.write(to: lightFileURL, atomically: true, encoding: .utf8) }
         save()
         return r
+    }
+
+    /// By the LED numbers of the capture, else by file name, else by LED numbers that came from an earlier light file,
+    /// else by order. So a dome scan keeps its lights when photos were taken out.
+    private func matchLights(_ lights: LightPositions) throws -> LightFileMatch.Result {
+        var byLED: LightFileMatch.Result?
+        if let leds = meta.ledOfEach, leds.allSatisfy({ $0 < lights.count }) {
+            byLED = LightFileMatch.Result(directions: leds.map { Optional(lights.directions[$0]) }, method: .leds)
+        }
+        if let byLED, meta.ledsGuessed != true { return byLED }
+        let names = meta.frames.map { meta.originalNames?[$0] ?? $0 }
+        do {
+            let r = try LightFileMatch.match(lights, photoNames: names)
+            return r.method == .names ? r : byLED ?? r
+        } catch {
+            guard let byLED else { throw error }
+            return byLED
+        }
     }
 
     /// mm per pixel of the RTI (from the sphere diameter), for relight's pixelSizeInMM.
@@ -223,6 +249,7 @@ final class Project: Identifiable, Hashable {
     }
 
     func appendFrame(_ name: String, width: Int, height: Int) {
+        meta.rememberRTI()
         meta.frames.append(name)
         if meta.frameWidth == 0 { meta.frameWidth = width; meta.frameHeight = height }
         save()
@@ -230,8 +257,10 @@ final class Project: Identifiable, Hashable {
 
     /// First free frame index, so "add more photos" never overwrites.
     func nextFrameIndex() -> Int {
+        let used = Set(meta.frames.map { ($0 as NSString).deletingPathExtension })
         var i = meta.frames.count
-        while FileManager.default.fileExists(atPath: framesDir.appendingPathComponent(String(format: "frame_%03d.jpg", i)).path) { i += 1 }
+        while used.contains(String(format: "frame_%03d", i))
+            || FileManager.default.fileExists(atPath: framesDir.appendingPathComponent(String(format: "frame_%03d.jpg", i)).path) { i += 1 }
         return i
     }
 

@@ -31,7 +31,9 @@ orbiting raking light) and, at the end, live AR recorded on an iPhone 13 Pro.
 1. **Capture.** Put the iPhone on a tripod with a shiny black sphere next to the object, and move a hand-held
    light between shots (focus, exposure and white balance locked; ≈12 MP frames on an interval timer).
    Pinch to zoom from the ultra wide to several times the telephoto (one lens at a time, digital zoom in
-   between); tap to focus, or set the focus by hand with the slider's ◎ mode.
+   between); tap to focus. The button next to the slider chooses what it sets: brightness, focus or white balance
+   (colour temperature and tint). *Lock* holds all three. A white balance set by hand is fixed at once and is
+   kept for the next scans, until *Auto* is chosen.
    Or use a [light dome](#light-dome), import photos, or try **Demo capture: silk textile**.
 2. **Light directions.** Place a circle on the sphere; the app finds the highlight in every photo.
    Enter the sphere's real diameter to give the RTI its real size.
@@ -46,8 +48,8 @@ orbiting raking light) and, at the end, live AR recorded on an iPhone 13 Pro.
    Import menu › *Import from Files* and select the photos together with the dome's `.lp` file. Or open a
    project (also one imported from Photos) and use *Use a dome's light positions (.lp)* under Light
    directions, with your own `.lp` or the built-in UAntwerpen dome. The `.lp` lines are matched to the photos
-   by file name (case and extension ignored); when the names don't match and the counts are equal, line 1
-   is photo 1 (photos sorted by file name), and so on. A copy of the file is kept as `lights.lp` in the
+   by file name (case and extension ignored); when the names don't match, line 1 is photo 1 (photos sorted
+   by file name), and so on. With fewer photos than lights the last photos are taken to be missing. A copy of the file is kept as `lights.lp` in the
    project. No sphere is needed.
 7. **Import an RTI.** Import menu › *Import an RTI*: a zip or folder in relight's web format (`info.json`
    + `plane_N` images), such as relightCam's own RTI export or relight-cli with `-b ptm -p 18` or
@@ -100,7 +102,7 @@ colour chart.
    made from the other 11.
 5. Take the pallet out and scan on. *Use the calibration of another scan* takes the scale over when photo size
    and zoom are the same, and the colours when the white balance is too. Dome captures lock to the white balance
-   of the last colour calibration for that; *Forget the reference* releases it.
+   of the last colour calibration for that, unless it was set by hand; *Forget the reference* releases it.
 
 Share RTI adds `calibration.csv` with the patches and their ΔE00.
 
@@ -277,6 +279,8 @@ swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/jn/main.swift -o
 mkdir -p /tmp/dt && cp tools/dome_test.swift /tmp/dt/main.swift
 swiftc RelightCam/Capture/DomeMIDI.swift RelightCam/Core/LightPositions.swift /tmp/dt/main.swift -o /tmp/dt/test && /tmp/dt/test
 
+mkdir -p /tmp/ps && cp tools/photoset_test.swift /tmp/ps/main.swift
+swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/ps/main.swift -o /tmp/ps/test && /tmp/ps/test /tmp/ps/out
 mkdir -p /tmp/lm && cp tools/lp_match_test.swift /tmp/lm/main.swift
 swiftc RelightCam/Core/LightPositions.swift RelightCam/Core/LightFileMatch.swift /tmp/lm/main.swift -o /tmp/lm/test && /tmp/lm/test
 ```
@@ -291,6 +295,8 @@ swiftc RelightCam/Core/LightPositions.swift RelightCam/Core/LightFileMatch.swift
   no RTI, a missing plane, not a zip, a path leaving the folder).
 - `join_test` evens out the light of made-up dome photos and joins scans of a large motif, a repeating pattern and a
   plain cloth that were moved, turned and stretched.
+- `photoset_test` takes photos out of scans and puts photos in between: every photo keeps its own light and LED number,
+  the files follow, and undo puts everything back.
 - `dome_test` runs the light dome sequence (55 LEDs) against a virtual MIDI device: one photo per LED,
   on → photo → off, never two LEDs lit, all off at the end and after a cancel. It also reads the
   default .lp (60 LEDs) and checks .lp parsing (line ends, comments, errors) and importing a custom file.

@@ -54,6 +54,12 @@ jobs:
           mkdir -p /tmp/nn && cp tools/normals_test.swift /tmp/nn/main.swift
           swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/nn/main.swift -o /tmp/nn/test && /tmp/nn/test RelightCam/Capture/DomeDefault.lp.txt /tmp/nn/out
 
+      - name: Removing and adding photos
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/ps && cp tools/photoset_test.swift /tmp/ps/main.swift
+          swiftc -O RelightCam/Core/*.swift RelightCam/Cloth/*.swift /tmp/ps/main.swift -o /tmp/ps/test && /tmp/ps/test /tmp/ps/out
+
       - name: Photos and .lp file
         if: ${{ !cancelled() }}
         run: |

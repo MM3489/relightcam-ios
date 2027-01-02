@@ -96,8 +96,20 @@ struct CaptureView: View {
     @State private var domeMessage: String?
     @State private var showSettings = false
     @State private var onScreen = false
-    /// the slider sets brightness or focus
-    @State private var focusSlider = false
+    /// what the slider sets
+    @State private var slider = SliderMode.brightness
+
+    private enum SliderMode: String, CaseIterable, Identifiable {
+        case brightness = "Brightness", focus = "Focus", whiteBalance = "White balance"
+        var id: String { rawValue }
+        var symbol: String {
+            switch self {
+            case .brightness: "sun.max"
+            case .focus: "scope"
+            case .whiteBalance: "thermometer.medium"
+            }
+        }
+    }
 
     /// next piece of a larger cloth: a photo of the piece before, shown faintly where the cloth should go
     @State private var ghost: UIImage?
@@ -262,14 +274,14 @@ struct CaptureView: View {
 
     private static let glass = Color.black.opacity(0.62)
 
-    private let hintText = "Hand-held light: use a tripod and a dark room, with a glossy black sphere in view.\nPinch to zoom, tap to focus (or set focus with the ◎ slider), lock, then move a hand-held light around the object between shots: low and high, all directions, same distance."
+    private let hintText = "Hand-held light: use a tripod and a dark room, with a glossy black sphere in view.\nPinch to zoom, tap to focus, set the brightness and white balance with the slider (its button switches between them), lock, then move a hand-held light around the object between shots: low and high, all directions, same distance."
 
     private var domeHint: String {
         guard dome.hasOutput else { return "The light dome isn't connected yet. Connect it to the iPhone with a USB cable.\nNo dome? Choose Manual in the settings, left of the red button." }
         let what = dome.useLights && dome.lights != nil
             ? "the object (no sphere needed: the light file gives the directions)" : "the object and the sphere"
         let lit = dome.previewOn ? " with LED \(dome.previewLED + 1) on" : ""
-        return "Light dome: frame \(what)\(lit). Pinch to zoom, tap or use the ◎ slider to focus, then Lock. The red button counts down \(CaptureSettings.validStartDelay(startDelay)) s, then lights each LED in turn and takes one photo per LED."
+        return "Light dome: frame \(what)\(lit). Pinch to zoom, tap to focus, and use the button next to the slider for brightness, focus or white balance. Then Lock. The red button counts down \(CaptureSettings.validStartDelay(startDelay)) s, then lights each LED in turn and takes one photo per LED."
     }
 
     private var whiteHint: String {
@@ -372,19 +384,32 @@ struct CaptureView: View {
     private var controls: some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Button { focusSlider.toggle() } label: {
-                    Image(systemName: focusSlider ? "scope" : "sun.max")
+                Menu {
+                    Picker("The slider sets", selection: $slider) {
+                        ForEach(SliderMode.allCases) { m in Label(m.rawValue, systemImage: m.symbol).tag(m) }
+                    }
+                } label: {
+                    Image(systemName: slider.symbol)
                         .frame(width: 40, height: 40)
                         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) }
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel(focusSlider ? "Slider sets focus; switch to brightness" : "Slider sets brightness; switch to focus")
-                if focusSlider {
+                .accessibilityLabel("The slider sets")
+                .accessibilityValue(slider.rawValue)
+                switch slider {
+                case .whiteBalance:
+                    Slider(value: Binding(get: { Double(camera.temperature) },
+                                          set: { camera.setWhiteBalance(temperature: Float($0), tint: camera.tint) }),
+                           in: Double(CameraController.temperatures.lowerBound)...Double(CameraController.temperatures.upperBound), step: 50)
+                        .disabled(camera.isLocked || sameWhiteBalance)
+                        .accessibilityLabel("Colour temperature")
+                    Text("\(Int((camera.temperature / 50).rounded()) * 50) K").font(.inter(.caption)).monospacedDigit().frame(width: 48)
+                case .focus:
                     Slider(value: Binding(get: { Double(camera.lensPosition) }, set: { camera.setFocus(Float($0)) }), in: 0...1)
                         .disabled(camera.isLocked)
                     Text(camera.manualFocus ? String(format: "%.2f", camera.lensPosition) : "AF")
                         .font(.inter(.caption)).monospacedDigit().frame(width: 36)
-                } else {
+                case .brightness:
                     Slider(value: Binding(get: { Double(camera.exposureBias) }, set: { camera.setBias(Float($0)) }), in: -3...2)
                         .disabled(camera.isLocked)
                     Text(String(format: "%+.1f", camera.exposureBias)).font(.inter(.caption)).monospacedDigit().frame(width: 36)
@@ -401,6 +426,7 @@ struct CaptureView: View {
                 }
                 .disabled(busy)
             }
+            if slider == .whiteBalance { tintRow }
             HStack {
                 settingsButton
                 Spacer()
@@ -420,6 +446,31 @@ struct CaptureView: View {
         .foregroundStyle(.white)
         .padding()
         .background(Look.panel.ignoresSafeArea(edges: .bottom))
+    }
+
+    /// pieces of one cloth keep the white balance of the first, or the seam shows
+    private var sameWhiteBalance: Bool { domeMode && project.meta.like?.whiteBalance != nil }
+
+    private var tintRow: some View {
+        HStack(spacing: 12) {
+            Button { camera.autoWhiteBalance() } label: {
+                Text("Auto").font(.inter(.subheadline, .medium))
+                    .padding(.horizontal, 12).frame(minHeight: 40)
+                    .background(camera.manualWhiteBalance ? Color.clear : Look.blue, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay { if camera.manualWhiteBalance { RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge) } }
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Automatic white balance")
+            .accessibilityValue(camera.manualWhiteBalance ? "Off" : "On")
+            Text("Tint").font(.inter(.caption))
+            Slider(value: Binding(get: { Double(camera.tint) },
+                                  set: { camera.setWhiteBalance(temperature: camera.temperature, tint: Float($0)) }),
+                   in: Double(CameraController.tints.lowerBound)...Double(CameraController.tints.upperBound), step: 1)
+                .accessibilityLabel("Tint, from green to magenta")
+            Text(String(format: "%+.0f", camera.tint)).font(.inter(.caption)).monospacedDigit().frame(width: 36)
+        }
+        .disabled(camera.isLocked || sameWhiteBalance)
+        .opacity(camera.isLocked || sameWhiteBalance ? 0.45 : 1)
     }
 
     private var shutter: some View {

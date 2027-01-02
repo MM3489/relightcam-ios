@@ -58,6 +58,14 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     var lensPosition: Float = 0.5
     /// focus set with the slider instead of autofocus
     private(set) var manualFocus = false
+    /// white balance: colour temperature in kelvin (higher = warmer picture) and tint (− green … + magenta).
+    /// They follow the automatic white balance until set by hand.
+    private(set) var temperature: Float = 5000
+    private(set) var tint: Float = 0
+    /// white balance set by hand: fixed at once, for every lens, until Auto is chosen again
+    private(set) var manualWhiteBalance = false
+    static let temperatures: ClosedRange<Float> = 2500...9000
+    static let tints: ClosedRange<Float> = -100...100
     /// white balance gains (red, green, blue) to lock to instead of the automatic ones, so that a colour
     /// calibration made under the same light keeps its value
     @ObservationIgnored var fixedWhiteBalance: [Double]?
@@ -116,6 +124,12 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         let lo = bases.values.min() ?? 1, hi = bases.values.max() ?? 1
         zoomRange = lo...min(15, max(hi * 4, 4))
         zoom = bases[lens] ?? 1
+        // the white balance set by hand for the last scan, unless this one has to match a calibration or another piece
+        if fixedWhiteBalance == nil, let v = UserDefaults.standard.array(forKey: Self.whiteBalanceKey) as? [Double], v.count == 2 {
+            temperature = Self.limit(Float(v[0]), Self.temperatures)
+            tint = Self.limit(Float(v[1]), Self.tints)
+            manualWhiteBalance = true
+        }
         #if DEBUG
         print("[zoom] lenses: \(lenses.map { "\($0.rawValue)=\(bases[$0] ?? 0)" }), range \(zoomRange)")
         #endif
@@ -153,6 +167,10 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         }
         session.commitConfiguration()
         if !session.isRunning { session.startRunning() }
+        if (try? dev.lockForConfiguration()) != nil {
+            if manualWhiteBalance { lockWhiteBalance(dev) } else { freeWhiteBalance(dev) }
+            dev.unlockForConfiguration()
+        }
         let dims = CMVideoFormatDescriptionGetDimensions(dev.activeFormat.formatDescription)
         DispatchQueue.main.async {
             self.status = .running
@@ -225,17 +243,12 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             if lock {
                 if dev.isFocusModeSupported(.locked) && dev.focusMode != .locked { dev.focusMode = .locked }
                 if dev.isExposureModeSupported(.locked) { dev.exposureMode = .locked }
-                if let g = self.fixedWhiteBalance, g.count == 3, dev.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
-                    let v = g.map { min(max(Float($0), 1), dev.maxWhiteBalanceGain) }
-                    dev.setWhiteBalanceModeLocked(with: .init(redGain: v[0], greenGain: v[1], blueGain: v[2]), completionHandler: nil)
-                } else if dev.isWhiteBalanceModeSupported(.locked) {
-                    dev.whiteBalanceMode = .locked
-                }
+                self.lockWhiteBalance(dev)
             } else {
-                // a focus set by hand stays; otherwise back to autofocus
+                // a focus or white balance set by hand stays; otherwise back to automatic
                 if !self.manualFocus && dev.isFocusModeSupported(.continuousAutoFocus) { dev.focusMode = .continuousAutoFocus }
                 if dev.isExposureModeSupported(.continuousAutoExposure) { dev.exposureMode = .continuousAutoExposure }
-                if dev.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { dev.whiteBalanceMode = .continuousAutoWhiteBalance }
+                if !self.manualWhiteBalance { self.freeWhiteBalance(dev) }
             }
             dev.unlockForConfiguration()
         }
@@ -271,6 +284,69 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         }
     }
 
+    // MARK: white balance
+
+    private static let whiteBalanceKey = "camera.whiteBalance"
+
+    private static func limit(_ v: Float, _ r: ClosedRange<Float>) -> Float {
+        v.isFinite ? min(max(v, r.lowerBound), r.upperBound) : r.lowerBound
+    }
+
+    /// The camera throws an exception on a gain below 1 or above its maximum.
+    private static func allowed(_ g: AVCaptureDevice.WhiteBalanceGains, _ dev: AVCaptureDevice) -> AVCaptureDevice.WhiteBalanceGains {
+        let r: ClosedRange<Float> = 1...max(dev.maxWhiteBalanceGain, 1)
+        return AVCaptureDevice.WhiteBalanceGains(redGain: limit(g.redGain, r), greenGain: limit(g.greenGain, r), blueGain: limit(g.blueGain, r))
+    }
+
+    /// Sets the white balance by hand and keeps it, also for the next scans.
+    func setWhiteBalance(temperature t: Float, tint n: Float) {
+        guard !isLocked else { return }
+        temperature = Self.limit(t, Self.temperatures)
+        tint = Self.limit(n, Self.tints)
+        manualWhiteBalance = true
+        UserDefaults.standard.set([Double(temperature), Double(tint)], forKey: Self.whiteBalanceKey)
+        changeWhiteBalance()
+    }
+
+    /// Back to the automatic white balance; Lock then holds the value of that moment.
+    func autoWhiteBalance() {
+        guard !isLocked else { return }
+        manualWhiteBalance = false
+        UserDefaults.standard.removeObject(forKey: Self.whiteBalanceKey)
+        changeWhiteBalance()
+    }
+
+    private func changeWhiteBalance() {
+        sessionQueue.async {
+            guard let dev = self.device, (try? dev.lockForConfiguration()) != nil else { return }
+            if self.manualWhiteBalance { self.lockWhiteBalance(dev) } else { self.freeWhiteBalance(dev) }
+            dev.unlockForConfiguration()
+        }
+    }
+
+    /// Fixes the white balance: to the one set by hand, else to that of the calibration, else to what it is now.
+    /// Call with the device locked for configuration.
+    private func lockWhiteBalance(_ dev: AVCaptureDevice) {
+        if dev.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+            if manualWhiteBalance {
+                let v = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: temperature, tint: tint)
+                let g: AVCaptureDevice.WhiteBalanceGains = dev.deviceWhiteBalanceGains(for: v)
+                dev.setWhiteBalanceModeLocked(with: Self.allowed(g, dev), completionHandler: nil)
+                return
+            }
+            if let f = fixedWhiteBalance, f.count == 3 {
+                let g = AVCaptureDevice.WhiteBalanceGains(redGain: Float(f[0]), greenGain: Float(f[1]), blueGain: Float(f[2]))
+                dev.setWhiteBalanceModeLocked(with: Self.allowed(g, dev), completionHandler: nil)
+                return
+            }
+        }
+        if dev.isWhiteBalanceModeSupported(.locked) { dev.whiteBalanceMode = .locked }
+    }
+
+    private func freeWhiteBalance(_ dev: AVCaptureDevice) {
+        if dev.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { dev.whiteBalanceMode = .continuousAutoWhiteBalance }
+    }
+
     /// `point` in device coordinates (0…1, from the preview layer; these follow the zoom, like the preview).
     /// Back to autofocus at that point.
     func focus(at point: CGPoint) {
@@ -295,6 +371,13 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             exposureText = "ISO \(Int(iso.rounded())) · \(shutter)"
         }
         if !manualFocus, dev.lensPosition.isFinite { lensPosition = dev.lensPosition }
+        if !manualWhiteBalance {
+            let v = dev.temperatureAndTintValues(for: Self.allowed(dev.deviceWhiteBalanceGains, dev))
+            if v.temperature.isFinite, v.tint.isFinite {
+                temperature = Self.limit(v.temperature, Self.temperatures)
+                tint = Self.limit(v.tint, Self.tints)
+            }
+        }
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
